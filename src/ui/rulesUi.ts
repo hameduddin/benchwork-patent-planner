@@ -159,7 +159,7 @@ function render(highlight?: CSVKind) {
 function moneyInput(attrs: string, value: number | undefined, bundled: number | undefined, m: number): string {
   const edited = value !== bundled;
   const text = value === undefined ? "" : formatMinor(value, "", m).trim().replace(/,/g, "");
-  return `<input class="pf-input pf-num ${edited ? "edited" : ""}" inputmode="decimal" ${attrs} value="${esc(text)}" title="${edited ? `Bundled: ${bundled === undefined ? "—" : formatMinor(bundled, "", m).trim()}` : ""}"/>`;
+  return `<input class="pf-input pf-num ${edited ? "edited" : ""}" inputmode="decimal" ${attrs} value="${esc(text)}" title="${edited ? `Bundled: ${bundled === undefined ? "-" : formatMinor(bundled, "", m).trim()}` : ""}"/>`;
 }
 
 function editorHTML(): string {
@@ -201,7 +201,7 @@ function editorHTML(): string {
               .map((e) => {
                 const bundled = row?.amounts[e];
                 const v = edits[it.id]?.[e] ?? bundled;
-                return `<td class="r">${bundled === undefined && v === undefined ? "—" : moneyInput(`data-r="amount" data-id="${esc(it.id)}" data-e="${esc(e)}" data-eff="${esc(row?.effectiveFrom ?? "")}" aria-label="${esc(it.label)}, ${esc(e)}"`, v, bundled, m)}</td>`;
+                return `<td class="r">${bundled === undefined && v === undefined ? "-" : moneyInput(`data-r="amount" data-id="${esc(it.id)}" data-e="${esc(e)}" data-eff="${esc(row?.effectiveFrom ?? "")}" aria-label="${esc(it.label)}, ${esc(e)}"`, v, bundled, m)}</td>`;
               })
               .join("")}
             <td>${edited ? `<button type="button" class="pf-linkbtn" data-r="reset-item" data-id="${esc(it.id)}" title="Back to bundled values" aria-label="Reset ${esc(it.label)} to bundled values">↺</button>` : ""}</td></tr>`;
@@ -278,11 +278,11 @@ function importHTML(highlight?: CSVKind): string {
       <span>${ui.importName ? `<strong>${esc(ui.importName)}</strong> · choose another` : "Choose a CSV file, or drop it here"}</span>
     </label>
     ${preview}
-    <details class="pf-small"${p || ui.importError ? "" : " open"}><summary class="pf-muted">Layouts it recognises (from the column headers)</summary>
+    <details class="pf-small"${p || ui.importError ? "" : " open"}><summary class="pf-muted">Layouts it recognizes from the column headers</summary>
       <table class="pf-table pf-layouts"><tbody>${CSV_KINDS.map(
         (k) => `<tr class="${k.kind === highlight ? "edited" : ""}"><td>${esc(k.title)}</td><td><code>${esc(k.columns)}</code></td><td><button type="button" class="pf-linkbtn" data-r="export" data-v="${k.kind}">Example</button></td></tr>`
       ).join("")}</tbody></table>
-      <p class="pf-muted">Office codes as in the sidebar (US, CA, EP…). Amounts in normal units (2500 or 2500.50). Comma, semicolon or tab separated. "Example" downloads your current values in that layout.</p>
+      <p class="pf-muted">Use office codes as in the sidebar, such as US, CA, or EP. Enter amounts in normal units, such as 2500 or 2500.50. Values may be comma, semicolon, or tab separated. "Example" downloads your current values in that layout.</p>
     </details>
     <div class="pf-row pf-end"><button type="button" class="pf-btn on" data-r="apply" ${p && p.changes.length ? "" : "disabled"}>${p?.changes.length ? `Apply ${p.changes.length} change${p.changes.length === 1 ? "" : "s"}` : "Apply"}</button></div>
   </div>`;

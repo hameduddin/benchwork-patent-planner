@@ -158,7 +158,7 @@ export function renderNoteBadge(
   const text = summary.total > 0 ? `Notes (${summary.total})` : "+ Note";
   const tip =
     summary.total > 0
-      ? `${summary.total} note${summary.total === 1 ? "" : "s"} (${summary.shared} shared, ${summary.privateCount} private) on ${label}${summary.preview ? ` — ${summary.preview}` : ""}`
+      ? `${summary.total} note${summary.total === 1 ? "" : "s"}, ${summary.shared} shared and ${summary.privateCount} private, on ${label}${summary.preview ? `: ${summary.preview}` : ""}`
       : `Add a review note on ${label}`;
   return `<button type="button" class="${cls}" data-act="ann-popover" data-anchor="${esc(safeAnchor)}" data-label="${esc(label)}" title="${esc(tip)}" aria-label="${esc(tip)}">${esc(text)}</button>`;
 }

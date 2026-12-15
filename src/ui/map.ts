@@ -220,7 +220,7 @@ export function renderMapCard(ctx: Ctx, mode: MapMode): string {
         <div class="pf-map-tip" hidden></div>
         <span class="pf-map-attr">Map: Natural Earth 110m</span>
       </div>
-      <p class="pf-muted pf-small">Hover a country for details (tap on touch screens) · Click to add, include or exclude · Drag to pan · Pinch to zoom</p>`;
+      <p class="pf-muted pf-small">Hover or tap a country for details · Click to add, include, or exclude · Drag to pan · Pinch to zoom</p>`;
     }
   }
   return `<section class="pf-map" data-map-card="${mode}">
@@ -399,7 +399,7 @@ function statusOf(st: CountryState, mc?: MapCoverageTable): [string, string] {
     case "included": return ["Included", "inc"];
     case "excluded": return ["Excluded", "exc"];
     case "regional": return [`Covered by ${st.offices.map((o) => fmtRegional(o, mc)).join(" + ")}`, "reg"];
-    case "available": return ["Available — Click to Add", "ava"];
+    case "available": return ["Available · Click to Add", "ava"];
     default: return ["Not Bundled", "uns"];
   }
 }

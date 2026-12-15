@@ -9,7 +9,7 @@ export function digitsFor(minorUnitsPerMajor: number): number {
 }
 
 export function formatMinor(amount: number | null | undefined, currency: string, minorUnitsPerMajor: number): string {
-  if (amount === null || amount === undefined) return "—";
+  if (amount === null || amount === undefined) return "-";
   const negative = amount < 0;
   const abs = BigInt(Math.abs(amount));
   const per = BigInt(Math.max(1, minorUnitsPerMajor));

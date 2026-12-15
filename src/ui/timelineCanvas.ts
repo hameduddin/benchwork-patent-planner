@@ -711,7 +711,7 @@ export function buildTimelineRenderParts(
             <rect x="${item.x.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="${item.spanWidth.toFixed(1)}" height="14" rx="4" fill="${color}" opacity="0.88"/>
             <text x="${labelX.toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text${item.labelInsideBar ? " inside" : ""}">${esc(item.barLabel ?? item.shortTitle)}</text>
             ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${badgeX.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="#0f766e"/><text x="${(badgeX + 9).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
-            <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${esc(item.milestone.title)}${isCustom ? " — drag horizontally or use Left/Right arrows to move" : ""}</title>
+            <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${esc(item.milestone.title)}${isCustom ? ". Drag horizontally or use Left/Right arrows to move" : ""}</title>
           </g>`,
         );
       } else {
@@ -724,7 +724,7 @@ export function buildTimelineRenderParts(
             <circle cx="${item.x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCustom ? 6 : 5}" fill="${color}" stroke="#fff" stroke-width="1.3"/>
             <text x="${(item.x + 10).toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text">${esc(labelText)}</text>
             ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${badgeX.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="#0f766e"/><text x="${(badgeX + 9).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
-            <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${esc(item.milestone.title)}${isCustom ? " — drag horizontally or use Left/Right arrows to move" : ""}</title>
+            <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${esc(item.milestone.title)}${isCustom ? ". Drag horizontally or use Left/Right arrows to move" : ""}</title>
           </g>`,
         );
       }
@@ -815,7 +815,7 @@ export function buildTimelineRenderParts(
         <text x="${(guide.x + 12).toFixed(1)}" y="${(y + 3.8).toFixed(1)}" class="pf-tl-star-label">${esc(key ? `⋮ ${pillText}` : pillText)}</text>
         ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${(pillX + pillWidth + 3).toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="#0f766e"/><text x="${(pillX + pillWidth + 12).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
         ${tooltipSvg}
-        <title>${esc(guide.milestone.title)} (${esc(activeDay)})${key ? " — drag horizontally to run What-If, click to inspect/annotate" : ""}</title>
+        <title>${esc(guide.milestone.title)} (${esc(activeDay)})${key ? ". Drag horizontally to run What-If, or click to inspect and annotate" : ""}</title>
       </g>`,
     );
   }
@@ -824,7 +824,7 @@ export function buildTimelineRenderParts(
   const inspectorHtml = pinnedItem
     ? (() => {
         const pinAnchor = anchorForDeadlineItem(pinnedItem);
-        const badge = renderNoteBadge(s.annotations, pinAnchor, `${officeText(pinnedItem.office)} — ${pinnedItem.title}`);
+        const badge = renderNoteBadge(s.annotations, pinAnchor, `${officeText(pinnedItem.office)} · ${pinnedItem.title}`);
         const noteList = (s.annotations ?? []).filter((a) => a.anchor === pinAnchor);
         const previewNotes = noteList.length
           ? `<div class="pf-small pf-gap">${noteList.slice(0, 2).map((n) => `<div><span class="pf-pill${n.visibility === "private" ? " warn" : ""}">${esc(n.status)}</span> ${esc(n.body)}</div>`).join("")}</div>`

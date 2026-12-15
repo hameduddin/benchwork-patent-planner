@@ -779,7 +779,7 @@ function render(opts: { skipSave?: boolean } = {}) {
   if (ctx.sessionExpired) {
     globalBanners.push(
       `<div class="pf-callout warn pf-row pf-between pf-wrap" role="alert" data-testid="session-expired-banner">
-        <span><strong>Access session expired:</strong> Live exchange-rate lookups are paused. Your inputs stay saved in this browser — reload to confirm access.</span>
+        <span><strong>Access session expired:</strong> Live exchange-rate lookups are paused. Your inputs stay saved in this browser. Reload to confirm access.</span>
         <button type="button" class="pf-btn on" data-act="session-reload">Reload now</button>
       </div>`,
     );
@@ -1338,7 +1338,7 @@ function applyQuickAttorney() {
   if (skipped.length > 0) {
     flash(
       "pf-qa-amount",
-      `${appliedCount > 0 ? `Applied to ${appliedCount} office${appliedCount === 1 ? "" : "s"}. ` : ""}Skipped ${skipped.join(", ")} to avoid wiping other stages (no ${cur} FX rate yet — click Look Up FX or edit per office).`,
+      `${appliedCount > 0 ? `Applied to ${appliedCount} office${appliedCount === 1 ? "" : "s"}. ` : ""}Skipped ${skipped.join(", ")} to avoid wiping other stages because no ${cur} FX rate is set yet. Click Look Up FX or edit per office.`,
     );
   }
 }
@@ -1419,7 +1419,7 @@ function openEstimateEditor(office: string) {
     if (err) {
       if (skippedAny) {
         err.hidden = false;
-        err.textContent = `Currency changed from ${oldCur} to ${newCur}. Live FX rate was unavailable to auto-convert existing amounts — please verify the numbers before saving.`;
+        err.textContent = `Currency changed from ${oldCur} to ${newCur}. Live FX rate was unavailable to auto-convert existing amounts. Please verify the numbers before saving.`;
       } else if (convertedAny) {
         err.hidden = false;
         err.textContent = `Converted amounts from ${oldCur} to ${newCur} using active exchange rates.`;
@@ -1769,7 +1769,7 @@ function exportFile(fmt: string) {
     if (fmt === "md") {
       let md = `# Patent fee estimate\n\nCalculated ${prettyDate(ctx.asOf)} with Benchwork Patent Planner, benchwork.ca (data as of ${prettyDate(ctx.cat.dataAsOf)}).\n\n> ${disclaimer()}\n\n**Total:** ${p.grandTotalConvertedMinor === undefined ? `FX rate needed for ${p.missingFXCurrencies.join(", ")}` : formatMinor(p.grandTotalConvertedMinor, t, m)}\n\n`;
       for (const o of p.officeTotals) {
-        md += `## ${officeLabel(o.office)} — ${officeName(ctx.cat, o.office)}\n\n| Item | Stage | Due | Amount |\n|---|---|---|---:|\n`;
+        md += `## ${officeLabel(o.office)} - ${officeName(ctx.cat, o.office)}\n\n| Item | Stage | Due | Amount |\n|---|---|---|---:|\n`;
         for (const l of lines.filter((x) => x.office === o.office))
           md += `| ${l.label.replace(/\|/g, "/")} | ${STAGES.find((x) => x.key === l.stage)?.short ?? l.stage} | ${l.dueDate ?? ""} | ${formatMinor(l.amountMinor, l.currency, l.minorUnitsPerMajor)} |\n`;
         md += `| **Total** | | | **${formatMinor(o.nativeTotalMinor, o.currency, o.minorUnitsPerMajor)}** |\n\n`;
@@ -3417,7 +3417,7 @@ function handleDialogInlineEscape(): boolean {
   const draftEl = document.getElementById("pf-ann-body") as HTMLTextAreaElement | null;
   if (draftEl && draftEl.value.trim().length > 0) {
     captureOpenNoteDraft();
-    ctx.notesBarFeedback = "Unsaved note draft preserved — reopen Notes to continue.";
+    ctx.notesBarFeedback = "Unsaved note draft preserved. Reopen Notes to continue.";
     render();
   }
   return false;

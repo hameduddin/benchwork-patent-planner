@@ -345,7 +345,7 @@ export function renderSummaryDialog(
             ${SUMMARY_TOPICS.map((t) => `<option value="${esc(t)}"${t === dlg.topic ? " selected" : ""}>${esc(SUMMARY_TOPIC_DISPLAY_NAMES[t])}</option>`).join("")}
           </select>
         </label>
-        <label class="pf-check"><input type="checkbox" data-act="sum-sharesafe"${dlg.shareSafe ? " checked" : ""}/> Leave out private notes (and include estimate notice)</label>
+        <label class="pf-check"><input type="checkbox" data-act="sum-sharesafe"${dlg.shareSafe ? " checked" : ""}/> Leave out private notes and include estimate notice</label>
       </div>`
     : `<div class="pf-row pf-wrap pf-gap">
         <label class="pf-field">Template
@@ -424,7 +424,7 @@ export function renderSummaryDialog(
 }
 
 export const ICS_ESTIMATE_DISCLAIMER =
-  "Estimate only — unverified schedules; not legal advice or a docketing system. Confirm every date with the patent office and a qualified patent professional.";
+  "Estimate only. Schedules are unverified, and this is not legal advice or a docketing system. Confirm every date with the patent office and a qualified patent professional.";
 
 export function buildCalendarICS(
   deadlines: ProjectDeadlinesReport,

@@ -281,12 +281,12 @@ function banner(ctx: Ctx): string {
     const headline = epHeadlineLabel(s.epMode, g, hasPostGrant(s));
     ep = `<details class="pf-nested pf-ep" data-section="epCompare"${s.open.epCompare ? " open" : ""}><summary>${esc(headline)} · EP Route</summary>
       <div class="pf-small pf-strong">EPO Post-Grant Route Comparison</div>
-      <div class="pf-muted pf-small">“Covers all selected states” reflects broadest coverage for your selected European states — not necessarily the lowest cost.</div>
+      <div class="pf-muted pf-small">“Covers all selected states” reflects broadest coverage for your selected European states, not necessarily the lowest cost.</div>
       ${g.noUnitaryPatentNote ? `<div class="pf-warn pf-small">${esc(g.noUnitaryPatentNote)}</div>` : ""}
       ${ctx.epRoutes
         .filter((r) => (r.isAllowed || r.statusNote) && r.mode !== "undecided")
         .map(
-          (r) => `<div class="pf-row pf-between"><span><strong>${esc(r.title)}</strong>${r.statusNote ? ` <span class="pf-tag warn">${esc(r.statusNote)}</span>` : r.isRecommended ? ' <span class="pf-tag" title="Broadest coverage for your selected states — not necessarily lowest cost">Covers all selected states</span>' : ""}<div class="pf-muted pf-small">${esc(r.detail)}</div></span>
+          (r) => `<div class="pf-row pf-between"><span><strong>${esc(r.title)}</strong>${r.statusNote ? ` <span class="pf-tag warn">${esc(r.statusNote)}</span>` : r.isRecommended ? ' <span class="pf-tag" title="Broadest coverage for your selected states, not necessarily lowest cost">Covers all selected states</span>' : ""}<div class="pf-muted pf-small">${esc(r.detail)}</div></span>
             <span>${r.statusNote ? `<span class="pf-muted pf-small">${esc(r.statusNote)}</span>` : `${r.grandTotalMinor !== undefined && !r.missingFXCurrencies.length ? formatMinor(r.grandTotalMinor, r.targetCurrency, r.targetMinorUnitsPerMajor) : `FX needed: ${esc(r.missingFXCurrencies.join(", "))}`}${classic !== undefined && r.grandTotalMinor !== undefined && !r.missingFXCurrencies.length && r.mode !== "classic" && classic > r.grandTotalMinor ? ` <span class="pf-good">saves ${formatMinor(classic - r.grandTotalMinor, r.targetCurrency, r.targetMinorUnitsPerMajor)} vs. Classic</span>` : ""}
             ${s.epMode === r.mode ? '<span class="pf-tag">Selected</span>' : `<button type="button" class="pf-linkbtn" data-act="ep-mode" data-v="${esc(r.mode)}">Select This Route</button>`}`}</span></div>`
         )
@@ -299,7 +299,7 @@ function banner(ctx: Ctx): string {
     (o) => !(o === "EP-UP" && !allowsUnitaryPatent(grantDate(s))),
   ))];
   const unverifiedBanner = unverified.length
-    ? `<div class="pf-callout warn pf-small"><strong>Unverified schedules (${unverified.length}):</strong> ${esc(unverified.join(", "))} — bundled schedules are unverified by default; confirm amounts against each office’s official schedule.</div>`
+    ? `<div class="pf-callout warn pf-small"><strong>Unverified schedules (${unverified.length}):</strong> ${esc(unverified.join(", "))}. Bundled schedules are unverified by default; confirm amounts against each office’s official schedule.</div>`
     : "";
   const unpriced = plan.unpricedItems.length
     ? `<div class="pf-callout warn">Unpriced items (excluded from total): ${esc([...new Set(plan.unpricedItems.map(formatUnpricedItemTag))].join("; "))}</div>`
@@ -313,7 +313,7 @@ function banner(ctx: Ctx): string {
     : "";
   const grantUnsetNotice =
     !grantDate(s) && hasPostGrant(s)
-      ? `<div class="pf-muted pf-small" data-testid="grant-unset-notice">Grant date is not set — US maintenance fees and EPO post-grant validation or Unitary Patent fees depend on a grant date to schedule accurately.</div>`
+      ? `<div class="pf-muted pf-small" data-testid="grant-unset-notice">Grant date is not set. US maintenance fees and EPO post-grant validation or Unitary Patent fees depend on a grant date to schedule accurately.</div>`
       : "";
 
   return `<section class="pf-banner">
@@ -356,7 +356,7 @@ function renderRouteCompare(ctx: Ctx): string {
   const { s } = ctx;
   const open = s.open.routeCompare !== false;
   const fmt = (amt: number | undefined, r: NonNullable<Ctx["routeCompare"]>[number]) =>
-    amt === undefined ? (r.missingFX.length ? `FX (${r.missingFX.join(", ")})` : "—") : formatMinor(amt, r.targetCurrency, r.targetMinorUnitsPerMajor);
+    amt === undefined ? (r.missingFX.length ? `FX (${r.missingFX.join(", ")})` : "-") : formatMinor(amt, r.targetCurrency, r.targetMinorUnitsPerMajor);
   return `<details class="pf-panel pf-nested" data-section="routeCompare" data-testid="direct-vs-pct"${open ? " open" : ""}>
     <summary class="pf-strong">Direct vs. PCT Comparison</summary>
     <p class="pf-muted pf-small">Side-by-side comparison for your selected offices, entity status, and years.</p>
@@ -403,7 +403,7 @@ function renderCostByYear(ctx: Ctx): string {
         return `<tr>
           <td class="nowrap pf-strong">${esc(r.year)}</td>
           <td class="r">${r.itemCount}</td>
-          <td class="pf-cby-bar-cell">${pct > 0 ? `<div class="pf-cby-bar" style="width:${pct}%" aria-hidden="true"></div>` : '<span class="pf-muted pf-small">—</span>'}</td>
+          <td class="pf-cby-bar-cell">${pct > 0 ? `<div class="pf-cby-bar" style="width:${pct}%" aria-hidden="true"></div>` : '<span class="pf-muted pf-small">-</span>'}</td>
           <td class="r nowrap pf-strong">${esc(amtText)}</td>
         </tr>`;
       })
@@ -429,7 +429,7 @@ function compare(ctx: Ctx): string {
     <div class="pf-tablewrap"><table class="pf-table"><thead><tr><th>Bundle</th><th>Route</th><th>Offices</th><th>Trans. Req.</th><th class="r">Official fees</th>${showA ? '<th class="r">Est. Attorney</th>' : ""}${showT ? '<th class="r">Est. Translation</th>' : ""}<th class="r">Combined Total</th><th></th></tr></thead><tbody>
     ${rows
       .map(
-        (r, i) => `<tr><td>${esc(r.name)}${r.removable ? ` <button type="button" class="pf-linkbtn" data-act="compare-remove" data-v="${i}" aria-label="Remove ${esc(r.name)}">×</button>` : ""}</td><td><span class="pf-tag">${esc(r.routeLabel ?? (s.base === "pct" ? "PCT" : "Direct"))}</span></td><td>${esc(r.offices.map(officeLabel).join(", "))}</td><td>${esc(r.translationOffices.join(", ") || "—")}</td>
+        (r, i) => `<tr><td>${esc(r.name)}${r.removable ? ` <button type="button" class="pf-linkbtn" data-act="compare-remove" data-v="${i}" aria-label="Remove ${esc(r.name)}">×</button>` : ""}</td><td><span class="pf-tag">${esc(r.routeLabel ?? (s.base === "pct" ? "PCT" : "Direct"))}</span></td><td>${esc(r.offices.map(officeLabel).join(", "))}</td><td>${esc(r.translationOffices.join(", ") || "-")}</td>
         <td class="r">${formatMinor(r.official, t, m)}</td>${showA ? `<td class="r">${formatMinor(r.attorney, t, m)}</td>` : ""}${showT ? `<td class="r">${formatMinor(r.translation, t, m)}</td>` : ""}<td class="r pf-strong">${r.total === undefined ? "FX needed" : formatMinor(r.total, t, m)}</td>
         <td class="r">${r.id === "selection.current" ? '<span class="pf-muted pf-small">Current</span>' : `<button type="button" class="pf-btn" data-act="compare-use" data-v="${i}">Use this</button>`}</td></tr>`
       )
@@ -525,7 +525,7 @@ function officeCards(ctx: Ctx): string {
       const officeNoteBtn = renderNoteBadge(
         s.annotations,
         officeAnchor,
-        `${officeLabel(office)} — ${officeName(cat, office)}`,
+        `${officeLabel(office)} · ${officeName(cat, office)}`,
         "pf-note-badge-sm",
       );
       return `<details class="pf-office" data-section="office:${esc(office)}"${open ? " open" : ""}>

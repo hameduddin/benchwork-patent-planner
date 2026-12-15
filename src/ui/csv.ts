@@ -10,7 +10,7 @@ import { reconcileEPStatesWithOffices, type AttorneyOverride, type State, type T
 export type CSVKind = "attorney" | "translation" | "fees" | "renewals" | "grace" | "fx";
 
 export const CSV_KINDS: { kind: CSVKind; title: string; columns: string }[] = [
-  { kind: "attorney", title: "Attorney fees", columns: "office, fee, currency — or office, currency, filing, npe, exam, grant, maintenance" },
+  { kind: "attorney", title: "Attorney fees", columns: "office, fee, currency; or office, currency, filing, npe, exam, grant, maintenance" },
   { kind: "translation", title: "Translation rates", columns: "office, per_word, currency" },
   { kind: "fees", title: "Official fees", columns: "office, item_id, entity, amount, currency" },
   { kind: "renewals", title: "Renewal fees", columns: "office, stage_id, entity, amount, currency" },
@@ -180,7 +180,7 @@ export function planImport(text: string, ic: ImportContext): ImportPlan {
   const t = toTable(parseCSVWithLines(text));
   if (!t.header.length) throw new Error("The file is empty.");
   const kind = detectKind(t);
-  if (!kind) throw new Error(`The columns weren't recognised (${t.header.join(", ")}). Use one of the layouts listed below, or export a CSV to see the layout.`);
+  if (!kind) throw new Error(`The columns were not recognized: ${t.header.join(", ")}. Use one of the layouts listed below, or export a CSV to see the layout.`);
   const plan: ImportPlan = { kind, rows: t.rows.length, changes: [], skipped: [], warnings: [], apply: () => {} };
   const cell = (r: string[], name: string) => {
     const i = t.col(name);
@@ -202,7 +202,7 @@ export function planImport(text: string, ic: ImportContext): ImportPlan {
       if (updates[o] && updates[o].currency !== cur) {
         return plan.skipped.push({
           line: line(i),
-          reason: `${o}: currency "${cur}" conflicts with earlier row in "${updates[o].currency}" — use one currency per office`,
+          reason: `${o}: currency "${cur}" conflicts with earlier row in "${updates[o].currency}"; use one currency per office`,
         });
       }
       const prev = updates[o] ?? (ic.state.attorneyOverrides[o]?.currency === cur ? { ...ic.state.attorneyOverrides[o] } : undefined);

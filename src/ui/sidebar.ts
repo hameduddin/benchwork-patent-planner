@@ -339,10 +339,10 @@ function dates(ctx: Ctx): string {
         <button type="button" class="pf-help" data-act="toggle-open" data-v="help:epPath" aria-expanded="${epHelpOpen}" aria-label="About EPO Post-Grant Path">?</button>
       </div>
       ${epHelpOpen ? `<div class="pf-muted pf-small">
-        <div><strong>Unitary Patent (UP):</strong> one central EUR renewal covering participating EU states (RO from 2024-09-01).</div>
+        <div><strong>Unitary Patent:</strong> one central EUR renewal covering participating EU states, including RO from 2024-09-01.</div>
         <div><strong>UP + Validation:</strong> Unitary Patent for participating EU states plus classic validation for non-UP EPC states.</div>
         <div><strong>Classic Validation:</strong> separate national validations and renewals in all chosen EPC states.</div>
-        <div><strong>Undecided:</strong> keeps pre-grant EP only when EP is listed alone; listing <code>EP-UP</code> chooses the Unitary Patent directly (grants before 2023-06-01 rule out the Unitary Patent and plan classic validation instead).</div>
+        <div><strong>Undecided:</strong> keeps pre-grant EP only when EP is listed alone; listing <code>EP-UP</code> chooses the Unitary Patent directly. Grants before 2023-06-01 rule out the Unitary Patent and plan classic validation instead.</div>
       </div>` : ""}
       <div class="pf-grid2">${EP_MODES.map((m) => {
         const allowed = epGuidanceIsAllowed(g, m);
@@ -351,7 +351,7 @@ function dates(ctx: Ctx): string {
         return `<button type="button" class="pf-btn ${s.epMode === m ? "on" : ""}" aria-pressed="${s.epMode === m}" data-act="ep-mode" data-v="${esc(m)}" title="${esc(title)}" ${allowed ? "" : "disabled"}>${esc(epGrantPathModeTitles[m])}${allowed && g.recommendedMode === m && m !== "undecided" ? ' <span class="pf-dot" title="Covers all selected states (broadest coverage; may not be lowest cost)"></span>' : ""}</button>`;
       }).join("")}</div>
       <p class="${isWarnNote ? "pf-warn" : "pf-small"}">${esc(noteText)}${canOfferRecommended ? ` <button type="button" class="pf-linkbtn" data-act="ep-mode" data-v="${esc(g.recommendedMode)}">Use: ${esc(epGrantPathModeTitles[g.recommendedMode])}</button>` : ""}</p>
-      <p class="pf-muted pf-small">The highlighted option covers all selected European states — not necessarily the lowest cost.</p>
+      <p class="pf-muted pf-small">The highlighted option covers all selected European states, not necessarily the lowest cost.</p>
       <details class="pf-nested" data-section="epStates"${s.open.epStates ? " open" : ""}><summary>Target European states (${s.epStates.length}): ${esc(s.epStates.join(", "))}</summary>
         <div class="pf-grid3">${all
           .map((c) => {
@@ -414,8 +414,8 @@ function entity(ctx: Ctx): string {
   const notices: string[] = [];
   if (ctx.inputNotices?.claims) notices.push(ctx.inputNotices.claims);
   if (ctx.inputNotices?.independent) notices.push(ctx.inputNotices.independent);
-  if (pagesInvalid) notices.push(`Pages "${s.pages.trim()}" is not counted — enter a whole number using digits only (e.g. 1200).`);
-  if (sheetsInvalid) notices.push(`Sheets "${s.sheets.trim()}" is not counted — enter a whole number using digits only (e.g. 120).`);
+  if (pagesInvalid) notices.push(`Pages "${s.pages.trim()}" is not counted. Enter a whole number using digits only, such as 1200.`);
+  if (sheetsInvalid) notices.push(`Sheets "${s.sheets.trim()}" is not counted. Enter a whole number using digits only, such as 120.`);
   const out = `<div class="pf-label">Entity Status</div>${seg("entity", [["standard", "Standard"], ["small", "Small / SME"], ["micro", "Micro"]], s.entity)}${entityByOffice(ctx)}
     <div class="pf-grid2 pf-gap">
       <label class="pf-field">Claims: <input type="number" min="0" max="500" class="pf-input" data-act="claims" value="${esc(safeClaims)}"/></label>
@@ -444,7 +444,7 @@ function entityByOffice(ctx: Ctx): string {
     })
     .join("");
   return `<details class="pf-nested" data-section="entityByOffice"${s.open.entityByOffice ? " open" : ""}><summary>By office (${overrides ? `${overrides} override${overrides === 1 ? "" : "s"}` : "mapped automatically"})</summary>
-    <p class="pf-muted pf-small">The status above maps to each office's own fee tiers (e.g. USPTO large / small / micro, CIPO standard / small). Offices without a reduced tier use their standard fee. Eligibility rules differ by office; confirm before claiming a reduction.</p>
+    <p class="pf-muted pf-small">The status above maps to each office's own fee tiers, such as USPTO large, small, or micro and CIPO standard or small. Offices without a reduced tier use their standard fee. Eligibility rules differ by office; confirm before claiming a reduction.</p>
     <div class="pf-entgrid">${rows}</div>
     ${fixed.length ? `<p class="pf-muted pf-small">One fee tier only: ${esc(fixed.join(", "))}.</p>` : ""}
   </details>`;

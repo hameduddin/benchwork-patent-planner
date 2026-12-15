@@ -216,7 +216,7 @@ function filters(ctx: Ctx): string {
       <div class="pf-row pf-wrap">${["Team Review", "Product Launch", "Board Meeting"].map((p) => `<button type="button" class="pf-btn" data-act="marker-preset" data-v="${p}">${p}</button>`).join("")}</div>
       <label class="pf-field">Date <input type="date" class="pf-input" id="pf-mk-date" value="${esc(editing?.start ?? ctx.asOf)}"/></label>
       <label class="pf-field">End date (optional) <input type="date" class="pf-input" id="pf-mk-end" value="${esc(editing?.end ?? "")}"/></label>
-      <label class="pf-field">Colour <select class="pf-input" id="pf-mk-color">${[["#6366f1", "Indigo"], ["#ec4899", "Pink"], ["#f97316", "Orange"], ["#14b8a6", "Teal"], ["#6b7280", "Gray"]].map(([v, l]) => `<option value="${v}"${editing?.color === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="pf-field">Colour <select class="pf-input" id="pf-mk-color">${[["#6366f1", "Indigo"], ["#ec4899", "Pink"], ["#f97316", "Orange"], ["#14b8a6", "Teal"], ["#6b7280", "Grey"]].map(([v, l]) => `<option value="${v}"${editing?.color === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="pf-field">Note <input class="pf-input" id="pf-mk-note" value="${esc(editing?.note ?? "")}"/></label>
       <div class="pf-row pf-wrap">
         <button type="button" class="pf-btn on" data-act="marker-add">${editing ? "Save Marker" : "Add Marker"}</button>
@@ -288,7 +288,7 @@ function renderDisclosureSummaryTop(ctx: Ctx): string {
       : strict.map((a) => a.office).join(", ");
   if (strict.length) {
     headlineParts.push(
-      `${strictSummary}: strict novelty / narrow exceptions only — likely unavailable for self-disclosure; consult a qualified patent professional`,
+      `${strictSummary}: strict novelty / narrow exceptions only; likely unavailable for self-disclosure. Consult a qualified patent professional`,
     );
   }
   const pillsHtml = `<div class="pf-row pf-wrap">
@@ -320,7 +320,7 @@ function banners(ctx: Ctx, shown: number, total: number): string {
   if (anomalies.length) {
     out += `<div class="pf-callout error" role="alert" data-testid="date-anomaly-banner"><div class="pf-strong">Date order issue detected</div>
       <ul class="pf-small">${anomalies.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
-      <div class="pf-small">Check your Filing, Priority, and Grant dates in the sidebar — dates derived from an inverted order may be invalid.</div></div>`;
+      <div class="pf-small">Check your Filing, Priority, and Grant dates in the sidebar. Dates derived from an inverted order may be invalid.</div></div>`;
   }
   if (dl.counselNotice) out += `<div class="pf-callout info pf-small">${esc(roleNeutralDeadlinesText(dl.counselNotice))}</div>`;
   const upAllowed = allowsUnitaryPatent(grantDate(s));
@@ -330,7 +330,7 @@ function banners(ctx: Ctx, shown: number, total: number): string {
   if (unverified.length) {
     const offices = [...new Set(unverified.map((w) => w.split(" ")[0]))].sort();
     out += `<details class="pf-callout warn pf-small pf-nested" data-section="dlUnverified"${s.open.dlUnverified ? " open" : ""}>
-      <summary><strong>Unverified schedules (${offices.length}):</strong> ${esc(offices.join(", "))} — bundled schedules are unverified by default; confirm against each office’s official schedule.</summary>
+      <summary><strong>Unverified schedules (${offices.length}):</strong> ${esc(offices.join(", "))}. Bundled schedules are unverified by default; confirm against each office’s official schedule.</summary>
       <ul>${unverified.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
     </details>`;
   }
@@ -349,7 +349,7 @@ function banners(ctx: Ctx, shown: number, total: number): string {
   if (pa.length) {
     const expired = pa.some((a) => a.severity === "expired");
     out += `<div class="pf-callout ${expired ? "error" : "warn"}"><div class="pf-strong">${expired ? "Priority Period Alert: Expired or Restoration Required" : "Priority Restoration Must Be Requested (12–14 Month Window)"}</div>
-      <div class="pf-small pf-muted">Restoration of priority is not automatic: it must be formally requested (normally within 2 months of the 12-month deadline) and satisfy the office’s standard.</div>
+      <div class="pf-small pf-muted">Restoration of priority is not automatic: it must be formally requested, normally within 2 months of the 12-month deadline, and satisfy the office’s standard.</div>
       <ul class="pf-small">${pa.map((a) => `<li><strong>${esc(a.office)}</strong>: ${esc(dedupeOfficePrefix(a.office, roleNeutralDeadlinesText(a.message)))} · Standard: ${esc(a.standard)} · Cutoff: ${esc(prettyDate(a.cutoffDate))} · ${link(a.sourceURL, a.sourceLabel)}</li>`).join("")}</ul></div>`;
   }
   if (shown < total) out += `<div class="pf-muted pf-small">Showing ${shown} of ${total} items matching the active Types, Offices, Phases, and Years filters. <button type="button" class="pf-linkbtn" data-act="dl-show-all">Show All</button></div>`;
@@ -365,13 +365,13 @@ function epFork(ctx: Ctx): string {
   return `<details class="pf-nested pf-panel"><summary>EPO Post-Grant Fork: UP vs. Classic · ${upSummary}Classic ≥3m ${esc(prettyDate(f.classicValidationDeadline))}</summary>
     <div class="pf-grid2 pf-gap">
       <div><div class="pf-strong">Unitary Patent</div><div class="pf-small">${f.unitaryRequestDeadline ? `Request by ${esc(prettyDate(f.unitaryRequestDeadline))}` : "Not available for this grant date"}</div>
-        <div class="pf-small">10-year renewals: ${f.upCumulative10YearEUR !== undefined ? formatMinor(f.upCumulative10YearEUR, "EUR", 100) : "—"}${conv(f.upCumulative10YearConverted)}</div>
-        <div class="pf-small">20-year renewals: ${f.upCumulative20YearEUR !== undefined ? formatMinor(f.upCumulative20YearEUR, "EUR", 100) : "—"}${conv(f.upCumulative20YearConverted)}</div>
+        <div class="pf-small">10-year renewals: ${f.upCumulative10YearEUR !== undefined ? formatMinor(f.upCumulative10YearEUR, "EUR", 100) : "-"}${conv(f.upCumulative10YearConverted)}</div>
+        <div class="pf-small">20-year renewals: ${f.upCumulative20YearEUR !== undefined ? formatMinor(f.upCumulative20YearEUR, "EUR", 100) : "-"}${conv(f.upCumulative20YearConverted)}</div>
         ${f.participatingUPStates.length ? `<div class="pf-muted pf-small">Covers (${f.participatingUPStates.length}): ${esc(f.participatingUPStates.join(", "))}</div>` : ""}${f.unitaryGuideURL ? link(f.unitaryGuideURL, f.unitaryGuideLabel ?? "Unitary Patent guide") : ""}</div>
-      <div><div class="pf-strong">Classic Validation</div><div class="pf-small">Validate by ${esc(prettyDate(f.classicValidationDeadline))} (3-month EPC minimum; some states allow longer)</div>
-        <div class="pf-small">10-year renewals: ${f.classicCumulative10YearEUR !== undefined ? formatMinor(f.classicCumulative10YearEUR, "EUR", 100) : "—"}${conv(f.classicCumulative10YearConverted)}</div>
-        <div class="pf-small">20-year renewals: ${f.classicCumulative20YearEUR !== undefined ? formatMinor(f.classicCumulative20YearEUR, "EUR", 100) : "—"}${conv(f.classicCumulative20YearConverted)}</div>
-        <div class="pf-muted pf-small">Selected: ${esc(f.selectedClassicStates.join(", ") || "—")}</div>${f.classicGuideURL ? link(f.classicGuideURL, f.classicGuideLabel ?? "National validation guide") : ""}</div>
+      <div><div class="pf-strong">Classic Validation</div><div class="pf-small">Validate by ${esc(prettyDate(f.classicValidationDeadline))}; 3-month EPC minimum, though some states allow longer</div>
+        <div class="pf-small">10-year renewals: ${f.classicCumulative10YearEUR !== undefined ? formatMinor(f.classicCumulative10YearEUR, "EUR", 100) : "-"}${conv(f.classicCumulative10YearConverted)}</div>
+        <div class="pf-small">20-year renewals: ${f.classicCumulative20YearEUR !== undefined ? formatMinor(f.classicCumulative20YearEUR, "EUR", 100) : "-"}${conv(f.classicCumulative20YearConverted)}</div>
+        <div class="pf-muted pf-small">Selected: ${esc(f.selectedClassicStates.join(", ") || "-")}</div>${f.classicGuideURL ? link(f.classicGuideURL, f.classicGuideLabel ?? "National validation guide") : ""}</div>
     </div>
     ${f.notes.length ? `<ul class="pf-small">${f.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
   </details>`;
