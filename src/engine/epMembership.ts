@@ -1,0 +1,88 @@
+// Single-source, date-aware European Patent Convention (EPC) and Unitary Patent (UP) membership
+// backed by `tables/official-references.json`.
+
+import { isDate } from "./dates.ts";
+import type { OfficialReferenceEntry, OfficialReferencesTable } from "./types.ts";
+
+/** Date of application of Regulation (EU) No 1257/2012 (Art. 18(2), (6)). */
+export const UNITARY_PATENT_FROM = "2023-06-01";
+
+/** Date from which unitary effect extends to Romania, the 18th participating Member State. */
+export const UNITARY_EFFECT_IN_ROMANIA_FROM = "2024-09-01";
+
+export interface EPMembershipData {
+  readonly contractingStates: ReadonlySet<string>;
+  readonly extensionAndValidationStates: ReadonlySet<string>;
+  readonly unitaryPatentStates: ReadonlySet<string>;
+}
+
+function normalizedCivilDate(grantDate: string | undefined): string | undefined {
+  if (grantDate === undefined) return undefined;
+  const raw = grantDate.trim();
+  return isDate(raw) ? raw : undefined;
+}
+
+export function officialReferenceEntry(
+  table: OfficialReferencesTable | undefined,
+  id: string,
+): OfficialReferenceEntry | undefined {
+  return table?.references.find((r) => r.id === id);
+}
+
+/** Builds EPC / extension-validation / UP state membership strictly from `tables/official-references.json`. */
+export function buildEPMembership(table: OfficialReferencesTable | undefined): EPMembershipData {
+  return {
+    contractingStates: new Set(officialReferenceEntry(table, "epc_contracting_states")?.states ?? []),
+    extensionAndValidationStates: new Set(
+      officialReferenceEntry(table, "epo_extension_validation_states")?.states ?? [],
+    ),
+    unitaryPatentStates: new Set(officialReferenceEntry(table, "unitary_patent_participation")?.states ?? []),
+  };
+}
+
+/**
+ * Returns `true` when unitary effect is possible for `grantDate` (unspecified, malformed, or `>= "2023-06-01"`),
+ * and `false` for a valid `YYYY-MM-DD` date strictly before `"2023-06-01"`.
+ */
+export function allowsUnitaryPatent(grantDate?: string): boolean {
+  const date = normalizedCivilDate(grantDate);
+  if (date === undefined) return true;
+  return date >= UNITARY_PATENT_FROM;
+}
+
+/**
+ * Returns the Unitary Patent participating states covered for `grantDate`:
+ * - valid `grantDate < "2023-06-01"` -> empty set
+ * - valid `"2023-06-01" <= grantDate < "2024-09-01"` -> 17 states (excluding `"RO"`)
+ * - unspecified or valid `grantDate >= "2024-09-01"` -> all participating states from `official-references.json`
+ */
+export function unitaryPatentStatesForGrantDate(
+  membership: EPMembershipData,
+  grantDate?: string,
+): Set<string> {
+  const date = normalizedCivilDate(grantDate);
+  if (date === undefined) return new Set(membership.unitaryPatentStates);
+  if (date < UNITARY_PATENT_FROM) return new Set();
+  if (date < UNITARY_EFFECT_IN_ROMANIA_FROM) {
+    const out = new Set(membership.unitaryPatentStates);
+    out.delete("RO");
+    return out;
+  }
+  return new Set(membership.unitaryPatentStates);
+}
+
+export function unitaryPatentStates(
+  membership: EPMembershipData,
+  grantDate?: string,
+): Set<string> {
+  return unitaryPatentStatesForGrantDate(membership, grantDate);
+}
+
+export const EPMembership = {
+  unitaryPatentFrom: UNITARY_PATENT_FROM,
+  unitaryEffectInRomaniaFrom: UNITARY_EFFECT_IN_ROMANIA_FROM,
+  fromTable: buildEPMembership,
+  allowsUnitaryPatent,
+  unitaryPatentStates,
+  unitaryPatentStatesForGrantDate,
+} as const;

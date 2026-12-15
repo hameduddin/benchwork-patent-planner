@@ -1,0 +1,92 @@
+{
+  "kind": "summary",
+  "args": [
+    "--offices",
+    "US,CA,EP",
+    "--filed",
+    "2026-01-15",
+    "--granted",
+    "filed+3y",
+    "--fx-to",
+    "CAD",
+    "--fx-rate",
+    "USD=1.38,EUR=1.50",
+    "--as-of",
+    "2026-03-01",
+    "--topic",
+    "strategy",
+    "--json"
+  ],
+  "output": {
+    "payload": {
+      "format": "md",
+      "html": "<section style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45;color:#1d1d1f;\">\n<h1 style=\"font-size:18px;margin:0 0 12px 0;\">Filing Strategy (as of 2026-03-01)</h1>\n<h2 style=\"font-size:15px;margin:14px 0 6px 0;\">Filing Route &amp; Footprint</h2>\n<p style=\"margin:4px 0;\">Jurisdictions (3): US, CA, EP.</p>\n<p style=\"margin:4px 0;\">Filing Route: Direct Filing.</p>\n<h2 style=\"font-size:15px;margin:14px 0 6px 0;\">EP Post-Grant Options</h2>\n<p style=\"margin:4px 0;\">Totals below reflect the whole-plan estimate across all selected jurisdictions.</p>\n<table style=\"border-collapse:collapse;width:100%;margin:8px 0;font-size:13px;\"><thead><tr><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Option</th><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Status</th><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Whole-Plan Total</th><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Detail</th></tr></thead><tbody>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Unitary Patent (UP)</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Available</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 98,533.43</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">UP (DE, FR) · omits GB</td></tr>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">UP + Validation</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Covers all selected states</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">FX needed</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">UP (DE, FR) + Classic (GB)</td></tr>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Classic Validation</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Available</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">FX needed</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Validates DE, FR, GB</td></tr>\n</tbody></table>\n<h2 style=\"font-size:15px;margin:14px 0 6px 0;\">Novelty &amp; Priority Considerations</h2>\n<ul style=\"margin:4px 0 8px 18px;padding:0;\">\n<li>Date warning: CA: Statutory examination request deadline (2030-01-15) falls after the grant date (2029-01-15). Examination must be requested before grant — request examination earlier or adjust the expected grant date.</li>\n</ul>\n<h2 style=\"font-size:15px;margin:14px 0 6px 0;\">Verification &amp; Estimate Notice</h2>\n<p style=\"margin:4px 0;\">Estimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.</p>\n</section>",
+      "markdown": "# Filing Strategy (as of 2026-03-01)\n\n## Filing Route & Footprint\nJurisdictions (3): US, CA, EP.\nFiling Route: Direct Filing.\n\n## EP Post-Grant Options\nTotals below reflect the whole-plan estimate across all selected jurisdictions.\n\n| Option | Status | Whole-Plan Total | Detail |\n| --- | --- | --- | --- |\n| Unitary Patent (UP) | Available | CAD 98,533.43 | UP (DE, FR) · omits GB |\n| UP + Validation | Covers all selected states | FX needed | UP (DE, FR) + Classic (GB) |\n| Classic Validation | Available | FX needed | Validates DE, FR, GB |\n\n## Novelty & Priority Considerations\n- Date warning: CA: Statutory examination request deadline (2030-01-15) falls after the grant date (2029-01-15). Examination must be requested before grant — request examination earlier or adjust the expected grant date.\n\n## Verification & Estimate Notice\nEstimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.",
+      "plainText": "Filing Strategy (as of 2026-03-01)\n==================================\n\nFiling Route & Footprint\n------------------------\nJurisdictions (3): US, CA, EP.\nFiling Route: Direct Filing.\n\nEP Post-Grant Options\n---------------------\nTotals below reflect the whole-plan estimate across all selected jurisdictions.\nOption | Status | Whole-Plan Total | Detail\nUnitary Patent (UP) | Available | CAD 98,533.43 | UP (DE, FR) · omits GB\nUP + Validation | Covers all selected states | FX needed | UP (DE, FR) + Classic (GB)\nClassic Validation | Available | FX needed | Validates DE, FR, GB\n\nNovelty & Priority Considerations\n---------------------------------\n* Date warning: CA: Statutory examination request deadline (2030-01-15) falls after the grant date (2029-01-15). Examination must be requested before grant — request examination earlier or adjust the expected grant date.\n\nVerification & Estimate Notice\n------------------------------\nEstimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.",
+      "rendered": "# Filing Strategy (as of 2026-03-01)\n\n## Filing Route & Footprint\nJurisdictions (3): US, CA, EP.\nFiling Route: Direct Filing.\n\n## EP Post-Grant Options\nTotals below reflect the whole-plan estimate across all selected jurisdictions.\n\n| Option | Status | Whole-Plan Total | Detail |\n| --- | --- | --- | --- |\n| Unitary Patent (UP) | Available | CAD 98,533.43 | UP (DE, FR) · omits GB |\n| UP + Validation | Covers all selected states | FX needed | UP (DE, FR) + Classic (GB) |\n| Classic Validation | Available | FX needed | Validates DE, FR, GB |\n\n## Novelty & Priority Considerations\n- Date warning: CA: Statutory examination request deadline (2030-01-15) falls after the grant date (2029-01-15). Examination must be requested before grant — request examination earlier or adjust the expected grant date.\n\n## Verification & Estimate Notice\nEstimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.",
+      "shareSafeApplied": true,
+      "spendGates": {
+        "buckets": [
+          {
+            "gateKey": "now",
+            "itemCount": 7,
+            "label": "Due Now / Filing",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 790006
+          },
+          {
+            "gateKey": "year1",
+            "itemCount": 0,
+            "label": "Upcoming Year-1 Filing",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 0
+          },
+          {
+            "gateKey": "npe30m",
+            "itemCount": 0,
+            "label": "30-Month National Phase Entry",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 0
+          },
+          {
+            "gateKey": "prosecution",
+            "itemCount": 5,
+            "label": "Examination & Pre-Grant Maintenance",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 652916
+          },
+          {
+            "gateKey": "grant",
+            "itemCount": 3,
+            "label": "Allowance, Grant & Validation",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 393631
+          },
+          {
+            "gateKey": "postGrant",
+            "itemCount": 20,
+            "label": "Post-Grant Maintenance & Remedies",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 2704540
+          }
+        ],
+        "grandTotalConvertedMinor": 4541093,
+        "targetCurrency": "CAD",
+        "targetMinorUnitsPerMajor": 100,
+        "unverifiedOffices": [
+          "CA",
+          "EP",
+          "US"
+        ]
+      },
+      "strippedPrivateCount": 0,
+      "topic": "strategy",
+      "unverifiedNotice": "Estimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.",
+      "unverifiedNoticeIncluded": true
+    },
+    "schema": {
+      "major": 1,
+      "minor": 1
+    }
+  }
+}

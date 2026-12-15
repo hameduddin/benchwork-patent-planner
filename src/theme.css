@@ -1,0 +1,51 @@
+/* Colours and basic resets for the standalone page. The tool's own styles are
+   in ui/style.css and use these variables, so it can be dropped into any site. */
+:root {
+  --bg: #faf9f6;
+  --bg-subtle: #f2f0ea;
+  --surface: #ffffff;
+  --text: #1c2426;
+  --text-muted: #4b585b;
+  --border: #d5d1c7;
+  --input-border: #768083;
+  --accent: #0f6b6e;
+  --accent-soft: #e6f2f2;
+  --warn-text: #9a3412;
+  --error-text: #b91c1c;
+  --good-text: #15803d;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bg: #13181a;
+  --bg-subtle: #1a2124;
+  --surface: #1d2528;
+  --text: #e8ecec;
+  --text-muted: #a6b4b8;
+  --border: #334045;
+  --input-border: #687b82;
+  --accent: #4ecdc4;
+  --accent-soft: #163335;
+  --warn-text: #fbbf24;
+  --error-text: #fca5a5;
+  --good-text: #4ade80;
+  color-scheme: dark;
+}
+
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+html { line-height: 1.5; -webkit-text-size-adjust: 100%; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { background: var(--bg); color: var(--text); }
+h1, h2, h3, h4 { font-size: inherit; font-weight: inherit; }
+a { color: inherit; }
+ul, ol { list-style: none; }
+table { border-collapse: collapse; border-color: inherit; text-indent: 0; }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; background: transparent; border-radius: 0; }
+svg { display: block; vertical-align: middle; }
+summary { display: list-item; }
+[hidden] { display: none !important; }
+
+.page { max-width: 1400px; margin: 0 auto; padding: 1.25rem 1.25rem 2.5rem; }
+.page > header { padding-bottom: 1rem; }
+.page > header h1 { font-size: 1.1rem; font-weight: 600; color: var(--accent); }
+.page > header p, .page > footer { max-width: 48rem; font-size: 13px; color: var(--text-muted); }
+.page > footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--border); }

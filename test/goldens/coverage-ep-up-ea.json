@@ -1,0 +1,438 @@
+{
+ "kind": "coverage",
+ "args": [
+  "--offices",
+  "US,EP,EP-UP,EA",
+  "--granted",
+  "2024-08-31",
+  "--json"
+ ],
+ "output": {
+  "payload": {
+   "countries": [
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "AL",
+     "name": "Albania",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EA"
+     ],
+     "iso2": "AM",
+     "name": "Armenia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "AT",
+     "name": "Austria",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EA"
+     ],
+     "iso2": "AZ",
+     "name": "Azerbaijan",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "BE",
+     "name": "Belgium",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "BG",
+     "name": "Bulgaria",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EA"
+     ],
+     "iso2": "BY",
+     "name": "Belarus",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "CH",
+     "name": "Switzerland",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "CY",
+     "name": "N. Cyprus",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "CZ",
+     "name": "Czechia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "DE",
+     "name": "Germany",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "DK",
+     "name": "Denmark",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "EE",
+     "name": "Estonia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "ES",
+     "name": "Spain",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "FI",
+     "name": "Finland",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "FR",
+     "name": "France",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "GB",
+     "name": "United Kingdom",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "GR",
+     "name": "Greece",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "HR",
+     "name": "Croatia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "HU",
+     "name": "Hungary",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "IE",
+     "name": "Ireland",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "IS",
+     "name": "Iceland",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "IT",
+     "name": "Italy",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EA"
+     ],
+     "iso2": "KG",
+     "name": "Kyrgyzstan",
+     "region": "APAC"
+    },
+    {
+     "coveredBy": [
+      "EA"
+     ],
+     "iso2": "KZ",
+     "name": "Kazakhstan",
+     "region": "APAC"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "LI",
+     "name": "Liechtenstein",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "LT",
+     "name": "Lithuania",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "LU",
+     "name": "Luxembourg",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "LV",
+     "name": "Latvia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "MC",
+     "name": "Monaco",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "MD",
+     "name": "Moldova",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "ME",
+     "name": "Montenegro",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "MK",
+     "name": "North Macedonia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "MT",
+     "name": "Malta",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "NL",
+     "name": "Netherlands",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "NO",
+     "name": "Norway",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "PL",
+     "name": "Poland",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "PT",
+     "name": "Portugal",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "RO",
+     "name": "Romania",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "RS",
+     "name": "Serbia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EA"
+     ],
+     "iso2": "RU",
+     "name": "Russia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "SE",
+     "name": "Sweden",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP",
+      "EP-UP"
+     ],
+     "iso2": "SI",
+     "name": "Slovenia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "SK",
+     "name": "Slovakia",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "SM",
+     "name": "San Marino",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "EA"
+     ],
+     "iso2": "TJ",
+     "name": "Tajikistan",
+     "region": "APAC"
+    },
+    {
+     "coveredBy": [
+      "EA"
+     ],
+     "iso2": "TM",
+     "name": "Turkmenistan",
+     "region": "APAC"
+    },
+    {
+     "coveredBy": [
+      "EP"
+     ],
+     "iso2": "TR",
+     "name": "Turkey",
+     "region": "EU"
+    },
+    {
+     "coveredBy": [
+      "US"
+     ],
+     "iso2": "US",
+     "name": "United States",
+     "region": "NA"
+    }
+   ],
+   "coveredCount": 49,
+   "epStates": [],
+   "grantDate": "2024-08-31",
+   "selectedOffices": [
+    "US",
+    "EP",
+    "EP-UP",
+    "EA"
+   ]
+  },
+  "schema": {
+   "major": 1,
+   "minor": 1
+  }
+ }
+}

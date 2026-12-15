@@ -1,0 +1,93 @@
+{
+  "kind": "summary",
+  "args": [
+    "--offices",
+    "US,CA,EP",
+    "--filed",
+    "2026-01-15",
+    "--granted",
+    "filed+3y",
+    "--fx-to",
+    "CAD",
+    "--fx-rate",
+    "USD=1.38,EUR=1.50",
+    "--as-of",
+    "2026-03-01",
+    "--topic",
+    "cost",
+    "--format",
+    "json"
+  ],
+  "output": {
+    "payload": {
+      "format": "json",
+      "html": "<section style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45;color:#1d1d1f;\">\n<h1 style=\"font-size:18px;margin:0 0 12px 0;\">Cost &amp; Spend Gates (as of 2026-03-01)</h1>\n<h2 style=\"font-size:15px;margin:14px 0 6px 0;\">Cost Overview</h2>\n<p style=\"margin:4px 0;\">Jurisdictions: US, CA, EP (Direct Filing).</p>\n<p style=\"margin:4px 0;\">Estimated Total: CAD 45,410.93.</p>\n<p style=\"margin:4px 0;\">Cost Composition: Official CAD 45,410.93 | Professional Services CAD 0.00 | Translation CAD 0.00.</p>\n<h2 style=\"font-size:15px;margin:14px 0 6px 0;\">Spend-Gate Breakdown</h2>\n<table style=\"border-collapse:collapse;width:100%;margin:8px 0;font-size:13px;\"><thead><tr><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Gate</th><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Items</th><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Total (CAD)</th></tr></thead><tbody>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Due Now / Filing</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">7</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 7,900.06</td></tr>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Upcoming Year-1 Filing</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">0</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 0.00</td></tr>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">30-Month National Phase Entry</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">0</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 0.00</td></tr>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Examination &amp; Pre-Grant Maintenance</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">5</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 6,529.16</td></tr>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Allowance, Grant &amp; Validation</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">3</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 3,936.31</td></tr>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">Post-Grant Maintenance &amp; Remedies</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">20</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 27,045.40</td></tr>\n</tbody></table>\n<h2 style=\"font-size:15px;margin:14px 0 6px 0;\">Per-Office Subtotals</h2>\n<table style=\"border-collapse:collapse;width:100%;margin:8px 0;font-size:13px;\"><thead><tr><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Office</th><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Entity</th><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Items</th><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Native Total</th><th style=\"border:1px solid #d2d2d7;padding:6px 8px;text-align:left;background:#f5f5f7;\">Converted (CAD)</th></tr></thead><tbody>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">US</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">large</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">7</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">USD 17,760.00</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 24,508.80</td></tr>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CA</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">standard</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">21</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 9,472.13</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 9,472.13</td></tr>\n<tr><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">EP</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">standard</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">7</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">EUR 7,620.00</td><td style=\"border:1px solid #d2d2d7;padding:6px 8px;\">CAD 11,430.00</td></tr>\n</tbody></table>\n<h2 style=\"font-size:15px;margin:14px 0 6px 0;\">Caveats</h2>\n<ul style=\"margin:4px 0 8px 18px;padding:0;\">\n<li>Missing inputs: US: Sheet count (application size), CA: Page count (final pages), EP: Page count (pages)</li>\n</ul>\n<h2 style=\"font-size:15px;margin:14px 0 6px 0;\">Verification &amp; Estimate Notice</h2>\n<p style=\"margin:4px 0;\">Estimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.</p>\n</section>",
+      "markdown": "# Cost & Spend Gates (as of 2026-03-01)\n\n## Cost Overview\nJurisdictions: US, CA, EP (Direct Filing).\nEstimated Total: CAD 45,410.93.\nCost Composition: Official CAD 45,410.93 | Professional Services CAD 0.00 | Translation CAD 0.00.\n\n## Spend-Gate Breakdown\n\n| Gate | Items | Total (CAD) |\n| --- | --- | --- |\n| Due Now / Filing | 7 | CAD 7,900.06 |\n| Upcoming Year-1 Filing | 0 | CAD 0.00 |\n| 30-Month National Phase Entry | 0 | CAD 0.00 |\n| Examination & Pre-Grant Maintenance | 5 | CAD 6,529.16 |\n| Allowance, Grant & Validation | 3 | CAD 3,936.31 |\n| Post-Grant Maintenance & Remedies | 20 | CAD 27,045.40 |\n\n## Per-Office Subtotals\n\n| Office | Entity | Items | Native Total | Converted (CAD) |\n| --- | --- | --- | --- | --- |\n| US | large | 7 | USD 17,760.00 | CAD 24,508.80 |\n| CA | standard | 21 | CAD 9,472.13 | CAD 9,472.13 |\n| EP | standard | 7 | EUR 7,620.00 | CAD 11,430.00 |\n\n## Caveats\n- Missing inputs: US: Sheet count (application size), CA: Page count (final pages), EP: Page count (pages)\n\n## Verification & Estimate Notice\nEstimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.",
+      "plainText": "Cost & Spend Gates (as of 2026-03-01)\n=====================================\n\nCost Overview\n-------------\nJurisdictions: US, CA, EP (Direct Filing).\nEstimated Total: CAD 45,410.93.\nCost Composition: Official CAD 45,410.93 | Professional Services CAD 0.00 | Translation CAD 0.00.\n\nSpend-Gate Breakdown\n--------------------\nGate | Items | Total (CAD)\nDue Now / Filing | 7 | CAD 7,900.06\nUpcoming Year-1 Filing | 0 | CAD 0.00\n30-Month National Phase Entry | 0 | CAD 0.00\nExamination & Pre-Grant Maintenance | 5 | CAD 6,529.16\nAllowance, Grant & Validation | 3 | CAD 3,936.31\nPost-Grant Maintenance & Remedies | 20 | CAD 27,045.40\n\nPer-Office Subtotals\n--------------------\nOffice | Entity | Items | Native Total | Converted (CAD)\nUS | large | 7 | USD 17,760.00 | CAD 24,508.80\nCA | standard | 21 | CAD 9,472.13 | CAD 9,472.13\nEP | standard | 7 | EUR 7,620.00 | CAD 11,430.00\n\nCaveats\n-------\n* Missing inputs: US: Sheet count (application size), CA: Page count (final pages), EP: Page count (pages)\n\nVerification & Estimate Notice\n------------------------------\nEstimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.",
+      "rendered": "# Cost & Spend Gates (as of 2026-03-01)\n\n## Cost Overview\nJurisdictions: US, CA, EP (Direct Filing).\nEstimated Total: CAD 45,410.93.\nCost Composition: Official CAD 45,410.93 | Professional Services CAD 0.00 | Translation CAD 0.00.\n\n## Spend-Gate Breakdown\n\n| Gate | Items | Total (CAD) |\n| --- | --- | --- |\n| Due Now / Filing | 7 | CAD 7,900.06 |\n| Upcoming Year-1 Filing | 0 | CAD 0.00 |\n| 30-Month National Phase Entry | 0 | CAD 0.00 |\n| Examination & Pre-Grant Maintenance | 5 | CAD 6,529.16 |\n| Allowance, Grant & Validation | 3 | CAD 3,936.31 |\n| Post-Grant Maintenance & Remedies | 20 | CAD 27,045.40 |\n\n## Per-Office Subtotals\n\n| Office | Entity | Items | Native Total | Converted (CAD) |\n| --- | --- | --- | --- | --- |\n| US | large | 7 | USD 17,760.00 | CAD 24,508.80 |\n| CA | standard | 21 | CAD 9,472.13 | CAD 9,472.13 |\n| EP | standard | 7 | EUR 7,620.00 | CAD 11,430.00 |\n\n## Caveats\n- Missing inputs: US: Sheet count (application size), CA: Page count (final pages), EP: Page count (pages)\n\n## Verification & Estimate Notice\nEstimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.",
+      "shareSafeApplied": true,
+      "spendGates": {
+        "buckets": [
+          {
+            "gateKey": "now",
+            "itemCount": 7,
+            "label": "Due Now / Filing",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 790006
+          },
+          {
+            "gateKey": "year1",
+            "itemCount": 0,
+            "label": "Upcoming Year-1 Filing",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 0
+          },
+          {
+            "gateKey": "npe30m",
+            "itemCount": 0,
+            "label": "30-Month National Phase Entry",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 0
+          },
+          {
+            "gateKey": "prosecution",
+            "itemCount": 5,
+            "label": "Examination & Pre-Grant Maintenance",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 652916
+          },
+          {
+            "gateKey": "grant",
+            "itemCount": 3,
+            "label": "Allowance, Grant & Validation",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 393631
+          },
+          {
+            "gateKey": "postGrant",
+            "itemCount": 20,
+            "label": "Post-Grant Maintenance & Remedies",
+            "missingFXCurrencies": [],
+            "totalConvertedMinor": 2704540
+          }
+        ],
+        "grandTotalConvertedMinor": 4541093,
+        "targetCurrency": "CAD",
+        "targetMinorUnitsPerMajor": 100,
+        "unverifiedOffices": [
+          "CA",
+          "EP",
+          "US"
+        ]
+      },
+      "strippedPrivateCount": 0,
+      "topic": "cost",
+      "unverifiedNotice": "Estimate notice: Unverified fee or deadline schedules (CA, EP, US) are included for planning estimates only. Confirm current official amounts and statutory dates against official office publications before acting.",
+      "unverifiedNoticeIncluded": true
+    },
+    "schema": {
+      "major": 1,
+      "minor": 1
+    }
+  }
+}

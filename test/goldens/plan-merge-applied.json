@@ -1,0 +1,111 @@
+{
+  "args": [
+    "merge-notes",
+    "--plan",
+    "base.ptplan.json",
+    "--notes",
+    "incoming.ptnotes.json",
+    "--apply",
+    "--out",
+    "merged.ptplan.json",
+    "--show-text",
+    "--json"
+  ],
+  "files": {
+    "base.ptplan.json": "{\n  \"annotations\": [\n    {\n      \"anchor\": \"fee:US\",\n      \"author\": \"Owner\",\n      \"baseRevision\": 0,\n      \"body\": \"Private internal budget cap note\",\n      \"createdAt\": \"2026-06-01T08:00:00Z\",\n      \"id\": \"ann_priv\",\n      \"replies\": [],\n      \"revision\": 1,\n      \"status\": \"open\",\n      \"updatedAt\": \"2026-06-01T08:00:00Z\",\n      \"visibility\": \"private\"\n    },\n    {\n      \"anchor\": \"fee:EP\",\n      \"author\": \"Reviewer A\",\n      \"baseRevision\": 0,\n      \"body\": \"Original EP budget question\",\n      \"createdAt\": \"2026-06-01T08:05:00Z\",\n      \"id\": \"ann_ff\",\n      \"replies\": [\n        {\n          \"author\": \"Reviewer A\",\n          \"body\": \"Initial reply\",\n          \"createdAt\": \"2026-06-01T08:10:00Z\",\n          \"id\": \"rep_1\"\n        }\n      ],\n      \"revision\": 1,\n      \"status\": \"open\",\n      \"updatedAt\": \"2026-06-01T08:05:00Z\",\n      \"visibility\": \"shared\"\n    },\n    {\n      \"anchor\": \"date:filing\",\n      \"author\": \"Reviewer A\",\n      \"baseRevision\": 1,\n      \"body\": \"Local edit on filing date </script><!--<img src=x onerror=alert(1)>\",\n      \"createdAt\": \"2026-06-01T08:15:00Z\",\n      \"id\": \"ann_conflict\",\n      \"replies\": [],\n      \"revision\": 2,\n      \"status\": \"question\",\n      \"updatedAt\": \"2026-06-01T09:00:00Z\",\n      \"visibility\": \"shared\"\n    },\n    {\n      \"anchor\": \"general:plan\",\n      \"baseRevision\": 0,\n      \"body\": \"Will be deleted cleanly\",\n      \"createdAt\": \"2026-06-01T08:20:00Z\",\n      \"id\": \"ann_del_clean\",\n      \"replies\": [],\n      \"revision\": 1,\n      \"status\": \"open\",\n      \"updatedAt\": \"2026-06-01T08:20:00Z\",\n      \"visibility\": \"shared\"\n    },\n    {\n      \"anchor\": \"general:budget\",\n      \"baseRevision\": 1,\n      \"body\": \"Locally edited after reviewer saw rev 1\",\n      \"createdAt\": \"2026-06-01T08:25:00Z\",\n      \"id\": \"ann_del_vs_edit\",\n      \"replies\": [],\n      \"revision\": 2,\n      \"status\": \"decision\",\n      \"updatedAt\": \"2026-06-01T09:30:00Z\",\n      \"visibility\": \"shared\"\n    }\n  ],\n  \"customMarkers\": [],\n  \"customScenarios\": [],\n  \"dateSpecs\": {\n    \"filing\": {\n      \"anchor\": \"priority\",\n      \"enabled\": true,\n      \"fixedDay\": \"2026-06-01\",\n      \"mode\": \"Linked\",\n      \"offsetUnit\": \"mo\",\n      \"offsetValue\": 12\n    },\n    \"priority\": {\n      \"anchor\": \"filing\",\n      \"enabled\": true,\n      \"fixedDay\": \"2026-01-15\",\n      \"mode\": \"Fixed\",\n      \"offsetUnit\": \"mo\",\n      \"offsetValue\": 0\n    }\n  },\n  \"deletedIds\": [],\n  \"exportedAt\": \"2026-06-01T10:00:00Z\",\n  \"inputs\": {\n    \"adjustForHolidays\": false,\n    \"asOf\": \"2026-06-01\",\n    \"attorneyOverrides\": {},\n    \"claimCount\": 20,\n    \"disclosureKind\": \"existing\",\n    \"entityOverrides\": {},\n    \"entityTier\": \"small\",\n    \"epAdditionalClassicStates\": [\n      \"GB\"\n    ],\n    \"epClassicStates\": [],\n    \"epGrantPathKind\": \"unitaryPatent\",\n    \"excludedLineIDs\": [],\n    \"filingDate\": \"2027-01-15\",\n    \"filingIsEarliestPriority\": false,\n    \"filingRoute\": \"pctNationalPhase\",\n    \"includeAttorneyFees\": false,\n    \"includeTranslationFees\": false,\n    \"independentCount\": 3,\n    \"multipleDependentClaims\": 0,\n    \"officeFilingDates\": {},\n    \"officePriorityDates\": {},\n    \"officeRoutes\": {},\n    \"offices\": [\n      \"US\",\n      \"EP\"\n    ],\n    \"pctISA\": \"US\",\n    \"priorityDate\": \"2026-01-15\",\n    \"searchRequested\": false,\n    \"selectedStages\": [\n      \"firstFiling\",\n      \"nationalPhase\",\n      \"examination\",\n      \"grant\",\n      \"maintenance\",\n      \"postGrantRemedy\"\n    ],\n    \"targetCurrency\": \"USD\",\n    \"translationRateOverrides\": {}\n  },\n  \"kind\": \"ptplan\",\n  \"planId\": \"plan_c3_parity\",\n  \"schemaVersion\": 1,\n  \"shareSafe\": false,\n  \"title\": \"Phase C3 Parity Plan\",\n  \"unverifiedNotice\": \"Estimate only — unverified schedules (EP, US); confirm against official schedules.\",\n  \"verified\": 0\n}\n",
+    "incoming.ptnotes.json": "{\n  \"annotations\": [\n    {\n      \"anchor\": \"fee:US\",\n      \"author\": \"External\",\n      \"baseRevision\": 1,\n      \"body\": \"Attempted overwrite of private note\",\n      \"createdAt\": \"2026-06-02T08:00:00Z\",\n      \"id\": \"ann_priv\",\n      \"replies\": [],\n      \"revision\": 2,\n      \"status\": \"resolved\",\n      \"updatedAt\": \"2026-06-02T08:00:00Z\",\n      \"visibility\": \"shared\"\n    },\n    {\n      \"anchor\": \"fee:EP\",\n      \"author\": \"Reviewer B\",\n      \"baseRevision\": 1,\n      \"body\": \"Approved EP budget after review\",\n      \"createdAt\": \"2026-06-01T08:05:00Z\",\n      \"id\": \"ann_ff\",\n      \"replies\": [\n        {\n          \"author\": \"Reviewer B\",\n          \"body\": \"Follow-up confirmation\",\n          \"createdAt\": \"2026-06-02T08:16:00Z\",\n          \"id\": \"rep_2\"\n        }\n      ],\n      \"revision\": 2,\n      \"status\": \"approved\",\n      \"updatedAt\": \"2026-06-02T08:15:00Z\",\n      \"visibility\": \"shared\"\n    },\n    {\n      \"anchor\": \"date:filing\",\n      \"author\": \"Reviewer B\",\n      \"baseRevision\": 1,\n      \"body\": \"Incoming conflicting edit on filing date\",\n      \"createdAt\": \"2026-06-01T08:15:00Z\",\n      \"id\": \"ann_conflict\",\n      \"replies\": [],\n      \"revision\": 2,\n      \"status\": \"decision\",\n      \"updatedAt\": \"2026-06-02T09:00:00Z\",\n      \"visibility\": \"shared\"\n    },\n    {\n      \"anchor\": \"deadline:US:us-nonprov-12m\",\n      \"author\": \"Reviewer B\",\n      \"baseRevision\": 0,\n      \"body\": \"Confirm 12-month conversion target\",\n      \"createdAt\": \"2026-06-02T10:00:00Z\",\n      \"id\": \"ann_new\",\n      \"replies\": [],\n      \"revision\": 1,\n      \"status\": \"question\",\n      \"updatedAt\": \"2026-06-02T10:00:00Z\",\n      \"visibility\": \"shared\"\n    }\n  ],\n  \"deletedIds\": [\n    {\n      \"baseRevision\": 1,\n      \"deletedAt\": \"2026-06-02T11:00:00Z\",\n      \"id\": \"ann_del_clean\"\n    },\n    {\n      \"baseRevision\": 1,\n      \"deletedAt\": \"2026-06-02T11:05:00Z\",\n      \"id\": \"ann_del_vs_edit\"\n    },\n    {\n      \"baseRevision\": 1,\n      \"deletedAt\": \"2026-06-02T11:10:00Z\",\n      \"id\": \"ann_priv\"\n    }\n  ],\n  \"exportedAt\": \"2026-06-02T12:00:00Z\",\n  \"kind\": \"ptnotes\",\n  \"planId\": \"plan_c3_parity\",\n  \"schemaVersion\": 1,\n  \"shareSafe\": true\n}\n"
+  },
+  "kind": "plan-merge-applied",
+  "output": [
+    {
+      "anchor": "fee:US",
+      "author": "Owner",
+      "baseRevision": 0,
+      "body": "Private internal budget cap note",
+      "createdAt": "2026-06-01T08:00:00Z",
+      "id": "ann_priv",
+      "replies": [],
+      "revision": 1,
+      "status": "open",
+      "updatedAt": "2026-06-01T08:00:00Z",
+      "visibility": "private"
+    },
+    {
+      "anchor": "fee:EP",
+      "author": "Reviewer B",
+      "baseRevision": 1,
+      "body": "Approved EP budget after review",
+      "createdAt": "2026-06-01T08:05:00Z",
+      "id": "ann_ff",
+      "replies": [
+        {
+          "author": "Reviewer A",
+          "body": "Initial reply",
+          "createdAt": "2026-06-01T08:10:00Z",
+          "id": "rep_1"
+        },
+        {
+          "author": "Reviewer B",
+          "body": "Follow-up confirmation",
+          "createdAt": "2026-06-02T08:16:00Z",
+          "id": "rep_2"
+        }
+      ],
+      "revision": 2,
+      "status": "approved",
+      "updatedAt": "2026-06-02T08:15:00Z",
+      "visibility": "shared"
+    },
+    {
+      "anchor": "date:filing",
+      "author": "Reviewer A",
+      "baseRevision": 1,
+      "body": "Local edit on filing date </script><!--<img src=x onerror=alert(1)>",
+      "createdAt": "2026-06-01T08:15:00Z",
+      "id": "ann_conflict",
+      "replies": [],
+      "revision": 2,
+      "status": "question",
+      "updatedAt": "2026-06-01T09:00:00Z",
+      "visibility": "shared"
+    },
+    {
+      "anchor": "general:budget",
+      "baseRevision": 1,
+      "body": "Locally edited after reviewer saw rev 1",
+      "createdAt": "2026-06-01T08:25:00Z",
+      "id": "ann_del_vs_edit",
+      "replies": [],
+      "revision": 2,
+      "status": "decision",
+      "updatedAt": "2026-06-01T09:30:00Z",
+      "visibility": "shared"
+    },
+    {
+      "anchor": "date:filing",
+      "author": "Reviewer B",
+      "baseRevision": 2,
+      "body": "Incoming conflicting edit on filing date",
+      "createdAt": "2026-06-01T08:15:00Z",
+      "id": "ann_conflict__merged_598c6d32",
+      "replies": [],
+      "revision": 3,
+      "status": "decision",
+      "updatedAt": "2026-06-02T09:00:00Z",
+      "visibility": "shared"
+    },
+    {
+      "anchor": "deadline:US:us-nonprov-12m",
+      "author": "Reviewer B",
+      "baseRevision": 0,
+      "body": "Confirm 12-month conversion target",
+      "createdAt": "2026-06-02T10:00:00Z",
+      "id": "ann_new",
+      "replies": [],
+      "revision": 1,
+      "status": "question",
+      "updatedAt": "2026-06-02T10:00:00Z",
+      "visibility": "shared"
+    }
+  ]
+}

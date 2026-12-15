@@ -1,0 +1,510 @@
+{
+  "kind": "what-if",
+  "args": [
+    "--offices",
+    "EP",
+    "--ep-path",
+    "up",
+    "--ep-states",
+    "DE,FR,RO",
+    "--filed",
+    "2020-01-15",
+    "--granted",
+    "2025-01-15",
+    "--shift",
+    "granted=2023-05-01",
+    "--fx-to",
+    "EUR",
+    "--as-of",
+    "2026-03-01",
+    "--json"
+  ],
+  "output": {
+    "payload": {
+      "anomalies": [],
+      "baselineDates": {
+        "filing": "2020-01-15",
+        "grant": "2025-01-15"
+      },
+      "baselineGrandTotalMinor": 3603500,
+      "candidateDates": {
+        "filing": "2020-01-15",
+        "grant": "2023-05-01"
+      },
+      "candidateGrandTotalMinor": 2524600,
+      "cliffCrossings": [
+        {
+          "citation": "Regulation (EU) No 1257/2012 Art. 18(2), (6)",
+          "cliffDate": "2023-06-01",
+          "dateKey": "grant",
+          "direction": "exited",
+          "fromDate": "2025-01-15",
+          "id": "upcLaunchDate:EP:grant:2023-06-01",
+          "kind": "upcLaunchDate",
+          "office": "EP",
+          "severity": "critical",
+          "sourceURL": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32012R1257",
+          "summary": "EP: Grant date precedes 2023-06-01 — Unitary Patent is unavailable (classic national validation only).",
+          "toDate": "2023-05-01"
+        },
+        {
+          "citation": "Art. 2(1) RFees (OJ EPO 2024 A3; 2026 A2); Art. 2(1) item 1 RFees (OJ EPO 2024 A3; 2026 A2)",
+          "cliffDate": "2024-04-01",
+          "dateKey": "grant",
+          "direction": "entered",
+          "fromDate": "2025-01-15",
+          "id": "feeScheduleBeforeEarliest:EP:grant:2024-04-01",
+          "kind": "feeScheduleBeforeEarliest",
+          "office": "EP",
+          "severity": "warning",
+          "sourceURL": "https://www.epo.org/en/legal/official-journal/2026/01/a2.html",
+          "summary": "EP: Grant date (2023-05-01) precedes earliest recorded fee schedule (2024-04-01); fees may be unpriced.",
+          "toDate": "2023-05-01"
+        },
+        {
+          "citation": "Regulation (EU) No 1257/2012; Romania UP participation from 2024-09-01",
+          "cliffDate": "2024-09-01",
+          "dateKey": "grant",
+          "direction": "exited",
+          "fromDate": "2025-01-15",
+          "id": "romaniaUPAccession:EP:grant:2024-09-01",
+          "kind": "romaniaUPAccession",
+          "office": "EP",
+          "severity": "warning",
+          "sourceURL": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32012R1257",
+          "summary": "EP: Grant date precedes 2024-09-01 — Unitary Patent covers 17 states (excludes Romania RO; separate validation needed for RO).",
+          "toDate": "2023-05-01"
+        }
+      ],
+      "deadlineChanges": [
+        {
+          "baselineDate": "2025-01-14",
+          "candidateDate": "2023-04-30",
+          "deltaDays": -625,
+          "milestoneID": "ep.divisionalCutoff",
+          "office": "EP",
+          "title": "EP Divisional Application Cutoff (before mention of grant)"
+        },
+        {
+          "candidateDate": "2023-08-01",
+          "milestoneID": "ep.classic.validation",
+          "office": "EP",
+          "title": "EP Classic National Validation deadline (3m)"
+        },
+        {
+          "candidateDate": "2024-01-15",
+          "milestoneID": "ep-classic.ro.renewal5",
+          "office": "RO",
+          "title": "RO Annual fee, Year 5"
+        },
+        {
+          "candidateDate": "2024-01-31",
+          "milestoneID": "ep-classic.de.renewal5",
+          "office": "DE",
+          "title": "DE Annual fee, Year 5"
+        },
+        {
+          "baselineDate": "2024-01-31",
+          "milestoneID": "ep.renewal5",
+          "office": "EP",
+          "title": "EP Renewal fee, 5th year"
+        },
+        {
+          "candidateDate": "2024-01-31",
+          "milestoneID": "ep-classic.fr.renewal5",
+          "office": "FR",
+          "title": "FR Annuity, Year 5"
+        },
+        {
+          "baselineDate": "2025-10-15",
+          "candidateDate": "2024-02-01",
+          "deltaDays": -622,
+          "milestoneID": "lifecycle.ep.opposition.postGrant",
+          "office": "EP",
+          "title": "EP Post-Grant Opposition (9 Months from Mention of Grant)"
+        },
+        {
+          "candidateDate": "2025-01-15",
+          "milestoneID": "ep-classic.ro.renewal6",
+          "office": "RO",
+          "title": "RO Annual fee, Year 6"
+        },
+        {
+          "candidateDate": "2025-01-31",
+          "milestoneID": "ep-classic.de.renewal6",
+          "office": "DE",
+          "title": "DE Annual fee, Year 6"
+        },
+        {
+          "baselineDate": "2025-01-31",
+          "milestoneID": "ep-up.ep.up.renewal6",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 6"
+        },
+        {
+          "candidateDate": "2025-01-31",
+          "milestoneID": "ep-classic.fr.renewal6",
+          "office": "FR",
+          "title": "FR Annuity, Year 6"
+        },
+        {
+          "baselineDate": "2025-02-15",
+          "milestoneID": "ep.up.request",
+          "office": "EP",
+          "title": "EPO Request for Unitary Effect (strict 1-month deadline)"
+        },
+        {
+          "candidateDate": "2026-01-15",
+          "milestoneID": "ep-classic.ro.renewal7",
+          "office": "RO",
+          "title": "RO Annual fee, Year 7"
+        },
+        {
+          "candidateDate": "2026-01-31",
+          "milestoneID": "ep-classic.de.renewal7",
+          "office": "DE",
+          "title": "DE Annual fee, Year 7"
+        },
+        {
+          "baselineDate": "2026-01-31",
+          "milestoneID": "ep-up.ep.up.renewal7",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 7"
+        },
+        {
+          "candidateDate": "2026-01-31",
+          "milestoneID": "ep-classic.fr.renewal7",
+          "office": "FR",
+          "title": "FR Annuity, Year 7"
+        },
+        {
+          "candidateDate": "2027-01-15",
+          "milestoneID": "ep-classic.ro.renewal8",
+          "office": "RO",
+          "title": "RO Annual fee, Year 8"
+        },
+        {
+          "candidateDate": "2027-01-31",
+          "milestoneID": "ep-classic.de.renewal8",
+          "office": "DE",
+          "title": "DE Annual fee, Year 8"
+        },
+        {
+          "baselineDate": "2027-01-31",
+          "milestoneID": "ep-up.ep.up.renewal8",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 8"
+        },
+        {
+          "candidateDate": "2027-01-31",
+          "milestoneID": "ep-classic.fr.renewal8",
+          "office": "FR",
+          "title": "FR Annuity, Year 8"
+        },
+        {
+          "candidateDate": "2028-01-15",
+          "milestoneID": "ep-classic.ro.renewal9",
+          "office": "RO",
+          "title": "RO Annual fee, Year 9"
+        },
+        {
+          "candidateDate": "2028-01-31",
+          "milestoneID": "ep-classic.de.renewal9",
+          "office": "DE",
+          "title": "DE Annual fee, Year 9"
+        },
+        {
+          "baselineDate": "2028-01-31",
+          "milestoneID": "ep-up.ep.up.renewal9",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 9"
+        },
+        {
+          "candidateDate": "2028-01-31",
+          "milestoneID": "ep-classic.fr.renewal9",
+          "office": "FR",
+          "title": "FR Annuity, Year 9"
+        },
+        {
+          "candidateDate": "2029-01-15",
+          "milestoneID": "ep-classic.ro.renewal10",
+          "office": "RO",
+          "title": "RO Annual fee, Year 10"
+        },
+        {
+          "candidateDate": "2029-01-31",
+          "milestoneID": "ep-classic.de.renewal10",
+          "office": "DE",
+          "title": "DE Annual fee, Year 10"
+        },
+        {
+          "baselineDate": "2029-01-31",
+          "milestoneID": "ep-up.ep.up.renewal10",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 10"
+        },
+        {
+          "candidateDate": "2029-01-31",
+          "milestoneID": "ep-classic.fr.renewal10",
+          "office": "FR",
+          "title": "FR Annuity, Year 10"
+        },
+        {
+          "candidateDate": "2030-01-15",
+          "milestoneID": "ep-classic.ro.renewal11",
+          "office": "RO",
+          "title": "RO Annual fee, Year 11"
+        },
+        {
+          "candidateDate": "2030-01-31",
+          "milestoneID": "ep-classic.de.renewal11",
+          "office": "DE",
+          "title": "DE Annual fee, Year 11"
+        },
+        {
+          "baselineDate": "2030-01-31",
+          "milestoneID": "ep-up.ep.up.renewal11",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 11"
+        },
+        {
+          "candidateDate": "2030-01-31",
+          "milestoneID": "ep-classic.fr.renewal11",
+          "office": "FR",
+          "title": "FR Annuity, Year 11"
+        },
+        {
+          "candidateDate": "2031-01-15",
+          "milestoneID": "ep-classic.ro.renewal12",
+          "office": "RO",
+          "title": "RO Annual fee, Year 12"
+        },
+        {
+          "candidateDate": "2031-01-31",
+          "milestoneID": "ep-classic.de.renewal12",
+          "office": "DE",
+          "title": "DE Annual fee, Year 12"
+        },
+        {
+          "baselineDate": "2031-01-31",
+          "milestoneID": "ep-up.ep.up.renewal12",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 12"
+        },
+        {
+          "candidateDate": "2031-01-31",
+          "milestoneID": "ep-classic.fr.renewal12",
+          "office": "FR",
+          "title": "FR Annuity, Year 12"
+        },
+        {
+          "candidateDate": "2032-01-15",
+          "milestoneID": "ep-classic.ro.renewal13",
+          "office": "RO",
+          "title": "RO Annual fee, Year 13"
+        },
+        {
+          "candidateDate": "2032-01-31",
+          "milestoneID": "ep-classic.de.renewal13",
+          "office": "DE",
+          "title": "DE Annual fee, Year 13"
+        },
+        {
+          "baselineDate": "2032-01-31",
+          "milestoneID": "ep-up.ep.up.renewal13",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 13"
+        },
+        {
+          "candidateDate": "2032-01-31",
+          "milestoneID": "ep-classic.fr.renewal13",
+          "office": "FR",
+          "title": "FR Annuity, Year 13"
+        },
+        {
+          "candidateDate": "2033-01-15",
+          "milestoneID": "ep-classic.ro.renewal14",
+          "office": "RO",
+          "title": "RO Annual fee, Year 14"
+        },
+        {
+          "candidateDate": "2033-01-31",
+          "milestoneID": "ep-classic.de.renewal14",
+          "office": "DE",
+          "title": "DE Annual fee, Year 14"
+        },
+        {
+          "baselineDate": "2033-01-31",
+          "milestoneID": "ep-up.ep.up.renewal14",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 14"
+        },
+        {
+          "candidateDate": "2033-01-31",
+          "milestoneID": "ep-classic.fr.renewal14",
+          "office": "FR",
+          "title": "FR Annuity, Year 14"
+        },
+        {
+          "candidateDate": "2034-01-15",
+          "milestoneID": "ep-classic.ro.renewal15",
+          "office": "RO",
+          "title": "RO Annual fee, Year 15"
+        },
+        {
+          "candidateDate": "2034-01-31",
+          "milestoneID": "ep-classic.de.renewal15",
+          "office": "DE",
+          "title": "DE Annual fee, Year 15"
+        },
+        {
+          "baselineDate": "2034-01-31",
+          "milestoneID": "ep-up.ep.up.renewal15",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 15"
+        },
+        {
+          "candidateDate": "2034-01-31",
+          "milestoneID": "ep-classic.fr.renewal15",
+          "office": "FR",
+          "title": "FR Annuity, Year 15"
+        },
+        {
+          "candidateDate": "2035-01-15",
+          "milestoneID": "ep-classic.ro.renewal16",
+          "office": "RO",
+          "title": "RO Annual fee, Year 16"
+        },
+        {
+          "candidateDate": "2035-01-31",
+          "milestoneID": "ep-classic.de.renewal16",
+          "office": "DE",
+          "title": "DE Annual fee, Year 16"
+        },
+        {
+          "baselineDate": "2035-01-31",
+          "milestoneID": "ep-up.ep.up.renewal16",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 16"
+        },
+        {
+          "candidateDate": "2035-01-31",
+          "milestoneID": "ep-classic.fr.renewal16",
+          "office": "FR",
+          "title": "FR Annuity, Year 16"
+        },
+        {
+          "candidateDate": "2036-01-15",
+          "milestoneID": "ep-classic.ro.renewal17",
+          "office": "RO",
+          "title": "RO Annual fee, Year 17"
+        },
+        {
+          "candidateDate": "2036-01-31",
+          "milestoneID": "ep-classic.de.renewal17",
+          "office": "DE",
+          "title": "DE Annual fee, Year 17"
+        },
+        {
+          "baselineDate": "2036-01-31",
+          "milestoneID": "ep-up.ep.up.renewal17",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 17"
+        },
+        {
+          "candidateDate": "2036-01-31",
+          "milestoneID": "ep-classic.fr.renewal17",
+          "office": "FR",
+          "title": "FR Annuity, Year 17"
+        },
+        {
+          "candidateDate": "2037-01-15",
+          "milestoneID": "ep-classic.ro.renewal18",
+          "office": "RO",
+          "title": "RO Annual fee, Year 18"
+        },
+        {
+          "candidateDate": "2037-01-31",
+          "milestoneID": "ep-classic.de.renewal18",
+          "office": "DE",
+          "title": "DE Annual fee, Year 18"
+        },
+        {
+          "baselineDate": "2037-01-31",
+          "milestoneID": "ep-up.ep.up.renewal18",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 18"
+        },
+        {
+          "candidateDate": "2037-01-31",
+          "milestoneID": "ep-classic.fr.renewal18",
+          "office": "FR",
+          "title": "FR Annuity, Year 18"
+        },
+        {
+          "candidateDate": "2038-01-15",
+          "milestoneID": "ep-classic.ro.renewal19",
+          "office": "RO",
+          "title": "RO Annual fee, Year 19"
+        },
+        {
+          "candidateDate": "2038-01-31",
+          "milestoneID": "ep-classic.de.renewal19",
+          "office": "DE",
+          "title": "DE Annual fee, Year 19"
+        },
+        {
+          "baselineDate": "2038-01-31",
+          "milestoneID": "ep-up.ep.up.renewal19",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 19"
+        },
+        {
+          "candidateDate": "2038-01-31",
+          "milestoneID": "ep-classic.fr.renewal19",
+          "office": "FR",
+          "title": "FR Annuity, Year 19"
+        },
+        {
+          "candidateDate": "2039-01-15",
+          "milestoneID": "ep-classic.ro.renewal20",
+          "office": "RO",
+          "title": "RO Annual fee, Year 20"
+        },
+        {
+          "candidateDate": "2039-01-31",
+          "milestoneID": "ep-classic.de.renewal20",
+          "office": "DE",
+          "title": "DE Annual fee, Year 20"
+        },
+        {
+          "baselineDate": "2039-01-31",
+          "milestoneID": "ep-up.ep.up.renewal20",
+          "office": "EP-UP",
+          "title": "EP-UP Unitary Patent renewal fee, Year 20"
+        },
+        {
+          "candidateDate": "2039-01-31",
+          "milestoneID": "ep-classic.fr.renewal20",
+          "office": "FR",
+          "title": "FR Annuity, Year 20"
+        }
+      ],
+      "grandTotalDeltaMinor": -1078900,
+      "officeDeltasMinor": {
+        "DE": 1402000,
+        "EP": -108000,
+        "EP-UP": -3495500,
+        "FR": 579600,
+        "RO": 543000
+      },
+      "targetCurrency": "EUR",
+      "targetMinorUnitsPerMajor": 100,
+      "unverifiedNotice": "Estimate includes unverified schedule data (DE, EP, EP-UP, FR, RO); confirm official fee schedules and statutory dates before relying on this projection."
+    },
+    "schema": {
+      "major": 1,
+      "minor": 1
+    }
+  }
+}

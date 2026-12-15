@@ -1,0 +1,128 @@
+{
+  "kind": "what-if",
+  "args": [
+    "--offices",
+    "DE,EP",
+    "--route",
+    "pct-npe",
+    "--priority",
+    "2025-01-15",
+    "--pct-filed",
+    "2026-01-10",
+    "--shift",
+    "pct-filed=+20d",
+    "--fx-to",
+    "EUR",
+    "--as-of",
+    "2026-03-01",
+    "--json"
+  ],
+  "output": {
+    "payload": {
+      "anomalies": [],
+      "baselineDates": {
+        "pctFiling": "2026-01-10",
+        "priority": "2025-01-15"
+      },
+      "baselineGrandTotalMinor": 4891500,
+      "candidateDates": {
+        "pctFiling": "2026-01-30",
+        "priority": "2025-01-15"
+      },
+      "candidateGrandTotalMinor": 4891500,
+      "cliffCrossings": [
+        {
+          "citation": "PCT route: Germany has notified PCT Rules 26bis.3(j), 49ter.1(g) and 49ter.2(h) as incompatible, so a restored priority has no effect before DPMA and the 31-month entry period counts from the international filing date (Euro-PCT via EPO accepts due-care restoration).",
+          "cliffDate": "2026-01-15",
+          "dateKey": "pctFiling",
+          "direction": "entered",
+          "fromDate": "2026-01-10",
+          "id": "priorityNonRestorableRoute:DE:pctFiling:2026-01-15",
+          "kind": "priorityNonRestorableRoute",
+          "office": "DE",
+          "severity": "critical",
+          "sourceURL": "https://www.wipo.int/pct/en/texts/reservations/res_incomp.html",
+          "summary": "DE: Filing exceeds 12-month priority on a non-restorable PCT route; standard 14-month priority restoration is unavailable.",
+          "toDate": "2026-01-30"
+        },
+        {
+          "citation": "Paris Convention Art. 4C(1); PCT Art. 8",
+          "cliffDate": "2026-01-15",
+          "dateKey": "pctFiling",
+          "direction": "crossedForward",
+          "fromDate": "2026-01-10",
+          "id": "priorityWindowTwelveMonth:DE:pctFiling:2026-01-15",
+          "kind": "priorityWindowTwelveMonth",
+          "office": "DE",
+          "severity": "critical",
+          "sourceURL": "https://www.wipo.int/pct/en/texts/reservations/res_incomp.html",
+          "summary": "DE: Filing exceeds the 12-month priority deadline (2026-01-15).",
+          "toDate": "2026-01-30"
+        },
+        {
+          "citation": "EPO applies strict all-due-care standard for restoration of priority within 14 months (EPC Art. 122 / Rule 136; PCT Rule 49ter.1(a)).",
+          "cliffDate": "2026-01-15",
+          "dateKey": "pctFiling",
+          "direction": "entered",
+          "fromDate": "2026-01-10",
+          "id": "priorityRestorationWindow:EP:pctFiling:2026-01-15",
+          "kind": "priorityRestorationWindow",
+          "office": "EP",
+          "severity": "warning",
+          "sourceURL": "https://www.wipo.int/pct/en/texts/reservations/res_incomp.html",
+          "summary": "EP: Filing enters the 12–14 month priority restoration window (cutoff 2026-03-15, standard: Due Care).",
+          "toDate": "2026-01-30"
+        },
+        {
+          "citation": "Paris Convention Art. 4C(1); PCT Art. 8",
+          "cliffDate": "2026-01-15",
+          "dateKey": "pctFiling",
+          "direction": "crossedForward",
+          "fromDate": "2026-01-10",
+          "id": "priorityWindowTwelveMonth:EP:pctFiling:2026-01-15",
+          "kind": "priorityWindowTwelveMonth",
+          "office": "EP",
+          "severity": "warning",
+          "sourceURL": "https://www.wipo.int/pct/en/texts/reservations/res_incomp.html",
+          "summary": "EP: Filing exceeds the 12-month priority deadline (2026-01-15).",
+          "toDate": "2026-01-30"
+        }
+      ],
+      "deadlineChanges": [
+        {
+          "baselineDate": "2033-01-10",
+          "candidateDate": "2033-01-30",
+          "deltaDays": 20,
+          "milestoneID": "de.examRequest",
+          "office": "DE",
+          "title": "DE examination request deadline (84m)"
+        },
+        {
+          "baselineDate": "2046-01-10",
+          "candidateDate": "2046-01-30",
+          "deltaDays": 20,
+          "milestoneID": "de.term.expiry20y",
+          "office": "DE",
+          "title": "DE Statutory 20-year term expiry (estimated)"
+        },
+        {
+          "baselineDate": "2046-01-10",
+          "candidateDate": "2046-01-30",
+          "deltaDays": 20,
+          "milestoneID": "ep.term.expiry20y",
+          "office": "EP",
+          "title": "EP Statutory 20-year term expiry (estimated)"
+        }
+      ],
+      "grandTotalDeltaMinor": 0,
+      "officeDeltasMinor": {},
+      "targetCurrency": "EUR",
+      "targetMinorUnitsPerMajor": 100,
+      "unverifiedNotice": "Estimate includes unverified schedule data (DE, EP); confirm official fee schedules and statutory dates before relying on this projection."
+    },
+    "schema": {
+      "major": 1,
+      "minor": 1
+    }
+  }
+}

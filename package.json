@@ -1,0 +1,24 @@
+{
+  "name": "benchwork-patent-planner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Estimate official patent fees, renewals and deadlines across 57 patent offices (62 schedules)",
+  "license": "Apache-2.0",
+  "author": "Ismail Hameduddin (https://benchwork.ca)",
+  "homepage": "https://benchwork.ca/tools/patent-planner",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.ts",
+    "check": "tsc",
+    "validate": "node scripts/validate-data.mjs",
+    "deploy": "vite build && npx wrangler deploy"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vite": "^8.4.1"
+  }
+}

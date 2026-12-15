@@ -1,0 +1,260 @@
+{
+  "kind": "plan",
+  "args": [
+    "--offices",
+    "FR,NL,BE,IE,GR",
+    "--route",
+    "pct-npe",
+    "--pct-filed",
+    "2025-03-03",
+    "--filed",
+    "2025-03-03",
+    "--as-of",
+    "2026-12-10",
+    "--fx-to",
+    "CAD",
+    "--fx-rate",
+    "USD=1.38,EUR=1.50,GBP=1.75,JPY=0.0093,CNY=0.19,KRW=0.00098,CHF=1.58,AUD=0.92,INR=0.0163,BRL=0.25,MXN=0.075",
+    "--json"
+  ],
+  "output": {
+    "payload": {
+      "asOf": "2026-12-10",
+      "disclaimer": "Projection only, not an invoice. Official fees are payable in each patent office's local currency. Converted totals are estimates based on supplied exchange rates; confirm unverified schedules against official office publications.",
+      "filingRoute": "pctNationalPhase",
+      "grandTotalConvertedMinor": 0,
+      "kindSubtotals": {
+        "attorney": 0,
+        "official": 0,
+        "translation": 0
+      },
+      "lines": [],
+      "missingFXCurrencies": [],
+      "missingInputs": [],
+      "officeTotals": [
+        {
+          "convertedTotalMinor": 0,
+          "currency": "EUR",
+          "includedLineCount": 0,
+          "isUnverified": true,
+          "kindSubtotalsConverted": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "kindSubtotalsNative": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "minorUnitsPerMajor": 100,
+          "missingInputs": [],
+          "nativeTotalMinor": 0,
+          "office": "FR",
+          "resolvedEntity": "standard",
+          "scheduleAsOf": "2026-12-14",
+          "sourceLabel": "INPI France Patent Fees",
+          "sourceURL": "https://www.inpi.fr/ressources/propriete-intellectuelle/tarifs-procedures-et-prestations-de-linpi",
+          "stageSubtotalsConverted": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "stageSubtotalsNative": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "unpricedItems": []
+        },
+        {
+          "convertedTotalMinor": 0,
+          "currency": "EUR",
+          "includedLineCount": 0,
+          "isUnverified": true,
+          "kindSubtotalsConverted": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "kindSubtotalsNative": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "minorUnitsPerMajor": 100,
+          "missingInputs": [],
+          "nativeTotalMinor": 0,
+          "office": "NL",
+          "resolvedEntity": "standard",
+          "scheduleAsOf": "2026-12-07",
+          "sourceLabel": "RVO Netherlands Patent Costs",
+          "sourceURL": "https://english.rvo.nl/topics/patents-intellectual-property-rights/types-ip-rights/patents/system-and-fees-nl/fees",
+          "stageSubtotalsConverted": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "stageSubtotalsNative": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "unpricedItems": []
+        },
+        {
+          "convertedTotalMinor": 0,
+          "currency": "EUR",
+          "includedLineCount": 0,
+          "isUnverified": true,
+          "kindSubtotalsConverted": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "kindSubtotalsNative": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "minorUnitsPerMajor": 100,
+          "missingInputs": [],
+          "nativeTotalMinor": 0,
+          "office": "BE",
+          "resolvedEntity": "standard",
+          "scheduleAsOf": "2026-12-08",
+          "sourceLabel": "OPRI Belgium Patent Fees",
+          "sourceURL": "https://economie.fgov.be/en/themes/intellectual-property/intellectual-property-rights/patents/patents-fees-schedule",
+          "stageSubtotalsConverted": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "stageSubtotalsNative": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "unpricedItems": []
+        },
+        {
+          "convertedTotalMinor": 0,
+          "currency": "EUR",
+          "includedLineCount": 0,
+          "isUnverified": true,
+          "kindSubtotalsConverted": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "kindSubtotalsNative": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "minorUnitsPerMajor": 100,
+          "missingInputs": [],
+          "nativeTotalMinor": 0,
+          "office": "IE",
+          "resolvedEntity": "standard",
+          "scheduleAsOf": "2026-12-08",
+          "sourceLabel": "IPOI Ireland Patent Fees",
+          "sourceURL": "https://www.ipoi.gov.ie/en/types-of-ip/patents/",
+          "stageSubtotalsConverted": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "stageSubtotalsNative": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "unpricedItems": []
+        },
+        {
+          "convertedTotalMinor": 0,
+          "currency": "EUR",
+          "includedLineCount": 0,
+          "isUnverified": true,
+          "kindSubtotalsConverted": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "kindSubtotalsNative": {
+            "attorney": 0,
+            "official": 0,
+            "translation": 0
+          },
+          "minorUnitsPerMajor": 100,
+          "missingInputs": [],
+          "nativeTotalMinor": 0,
+          "office": "GR",
+          "resolvedEntity": "standard",
+          "scheduleAsOf": "2026-12-08",
+          "sourceLabel": "OBI Greece Patent Fees",
+          "sourceURL": "https://www.obi.gr/en/patents/fees/",
+          "stageSubtotalsConverted": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "stageSubtotalsNative": {
+            "examination": 0,
+            "firstFiling": 0,
+            "grant": 0,
+            "maintenance": 0,
+            "nationalPhase": 0
+          },
+          "unpricedItems": []
+        }
+      ],
+      "routeNotes": [
+        "Closed direct PCT route (FR, NL): France (FR) and Netherlands (NL) do not offer a direct PCT national phase; PCT applications must enter Europe via the EPO (EP) regional phase (31m). National-phase and renewal fees for FR, NL are omitted in PCT mode and require EP regional validation or a direct national filing.",
+        "Closed direct PCT route (BE): Belgium (BE) does not offer a direct PCT national phase; PCT applications must enter Europe via the EPO (EP) regional phase (31m). National-phase and renewal fees for BE are omitted in PCT mode and require EP regional validation or a direct national filing.",
+        "Closed direct PCT route (IE): Ireland (IE) does not offer a direct PCT national phase; PCT applications must enter Europe via the EPO (EP) regional phase (31m). National-phase and renewal fees for IE are omitted in PCT mode and require EP regional validation or a direct national filing.",
+        "Closed direct PCT route (GR): Greece (GR) does not offer a direct PCT national phase; PCT applications must enter Europe via the EPO (EP) regional phase (31m) followed by OBI validation. National-phase and renewal fees for GR are omitted in PCT mode and require EP regional validation or a direct national filing."
+      ],
+      "stageSubtotals": {
+        "examination": 0,
+        "firstFiling": 0,
+        "grant": 0,
+        "maintenance": 0,
+        "nationalPhase": 0
+      },
+      "targetCurrency": "CAD",
+      "targetMinorUnitsPerMajor": 100,
+      "unpricedItems": [],
+      "unverifiedOffices": [
+        "BE",
+        "FR",
+        "GR",
+        "IE",
+        "NL"
+      ]
+    },
+    "schema": {
+      "major": 1,
+      "minor": 1
+    }
+  }
+}

@@ -1,0 +1,342 @@
+{
+  "kind": "what-if",
+  "args": [
+    "--offices",
+    "US,EP,CN",
+    "--disclosure",
+    "2025-06-01",
+    "--filed",
+    "2025-05-01",
+    "--shift",
+    "filed=+15m",
+    "--fx-to",
+    "CAD",
+    "--fx-rate",
+    "USD=1.38,EUR=1.50,CNY=0.19",
+    "--as-of",
+    "2026-03-01",
+    "--json"
+  ],
+  "output": {
+    "payload": {
+      "anomalies": [],
+      "baselineDates": {
+        "disclosure": "2025-06-01",
+        "filing": "2025-05-01"
+      },
+      "baselineGrandTotalMinor": 5689120,
+      "candidateDates": {
+        "disclosure": "2025-06-01",
+        "filing": "2026-08-01"
+      },
+      "candidateGrandTotalMinor": 5700370,
+      "cliffCrossings": [
+        {
+          "citation": "Patent Law of the PRC (4th Amendment, effective 2021-06-01) Art. 24; Implementing Regulations Rule 33; Examination Guidelines Part II Ch. 3 § 5",
+          "cliffDate": "2025-06-01",
+          "dateKey": "filing",
+          "direction": "entered",
+          "fromDate": "2025-05-01",
+          "id": "noveltyStrictBar:CN:filing:2025-06-01",
+          "kind": "noveltyStrictBar",
+          "office": "CN",
+          "severity": "critical",
+          "sourceURL": "https://www.wipo.int/scp/en/national_laws/grace_period.pdf",
+          "summary": "CN: Disclosure precedes effective filing date — strict novelty bar applies (6m narrow exceptions only; general self-disclosure is not protected).",
+          "toDate": "2026-08-01"
+        },
+        {
+          "citation": "EPC Art. 55(1)(a)-(b), Art. 55(2), Rule 25; Enlarged Board of Appeal G 3/98, G 2/99",
+          "cliffDate": "2025-06-01",
+          "dateKey": "filing",
+          "direction": "entered",
+          "fromDate": "2025-05-01",
+          "id": "noveltyStrictBar:EP:filing:2025-06-01",
+          "kind": "noveltyStrictBar",
+          "office": "EP",
+          "severity": "critical",
+          "sourceURL": "https://www.wipo.int/scp/en/national_laws/grace_period.pdf",
+          "summary": "EP: Disclosure precedes effective filing date — strict novelty bar applies (6m narrow exceptions only; general self-disclosure is not protected).",
+          "toDate": "2026-08-01"
+        },
+        {
+          "citation": "Patent Law of the PRC (4th Amendment, effective 2021-06-01) Art. 24; Implementing Regulations Rule 33; Examination Guidelines Part II Ch. 3 § 5",
+          "cliffDate": "2025-12-01",
+          "dateKey": "filing",
+          "direction": "exited",
+          "fromDate": "2025-05-01",
+          "id": "noveltyGraceCutoff:CN:filing:2025-12-01",
+          "kind": "noveltyGraceCutoff",
+          "office": "CN",
+          "severity": "critical",
+          "sourceURL": "https://www.wipo.int/scp/en/national_laws/grace_period.pdf",
+          "summary": "CN: Priority Date exceeds the 6-month narrow exceptions only grace cutoff (deadline 2025-12-01).",
+          "toDate": "2026-08-01"
+        },
+        {
+          "citation": "EPC Art. 55(1)(a)-(b), Art. 55(2), Rule 25; Enlarged Board of Appeal G 3/98, G 2/99",
+          "cliffDate": "2025-12-01",
+          "dateKey": "filing",
+          "direction": "exited",
+          "fromDate": "2025-05-01",
+          "id": "noveltyGraceCutoff:EP:filing:2025-12-01",
+          "kind": "noveltyGraceCutoff",
+          "office": "EP",
+          "severity": "critical",
+          "sourceURL": "https://www.wipo.int/scp/en/national_laws/grace_period.pdf",
+          "summary": "EP: Filing Date exceeds the 6-month narrow exceptions only grace cutoff (deadline 2025-12-01).",
+          "toDate": "2026-08-01"
+        },
+        {
+          "citation": "35 U.S.C. § 102(b)(1); 37 CFR § 1.130; MPEP § 2153",
+          "cliffDate": "2026-06-01",
+          "dateKey": "filing",
+          "direction": "exited",
+          "fromDate": "2025-05-01",
+          "id": "noveltyGraceCutoff:US:filing:2026-06-01",
+          "kind": "noveltyGraceCutoff",
+          "office": "US",
+          "severity": "critical",
+          "sourceURL": "https://www.wipo.int/scp/en/national_laws/grace_period.pdf",
+          "summary": "US: Effective Filing Date exceeds the 12-month broad grace period grace cutoff (deadline 2026-06-01).",
+          "toDate": "2026-08-01"
+        },
+        {
+          "citation": "Art. 2(1) RFees (OJ EPO 2024 A3; 2026 A2); Art. 2(1) item 3 RFees (OJ EPO 2024 A3; 2026 A2)",
+          "cliffDate": "2026-04-01",
+          "dateKey": "filing",
+          "direction": "crossedForward",
+          "fromDate": "2025-05-01",
+          "id": "feeScheduleEffectiveStep:EP:filing:2026-04-01",
+          "kind": "feeScheduleEffectiveStep",
+          "office": "EP",
+          "severity": "warning",
+          "sourceURL": "https://www.epo.org/en/legal/official-journal/2026/01/a2.html",
+          "summary": "EP: Filing date crosses tariff schedule effective 2026-04-01 (superseding 2024-04-01 schedule).",
+          "toDate": "2026-08-01"
+        }
+      ],
+      "deadlineChanges": [
+        {
+          "baselineDate": "2024-05-01",
+          "candidateDate": "2025-08-01",
+          "deltaDays": 457,
+          "milestoneID": "us.grace.lookback",
+          "office": "US",
+          "title": "US 12-month grace period lookback cutoff (from effective filing)"
+        },
+        {
+          "baselineDate": "2026-11-01",
+          "candidateDate": "2028-02-01",
+          "deltaDays": 457,
+          "milestoneID": "publication.earliest",
+          "office": "ALL",
+          "title": "Earliest expected or actual publication date"
+        },
+        {
+          "baselineDate": "2027-05-01",
+          "candidateDate": "2028-08-01",
+          "deltaDays": 458,
+          "milestoneID": "ep.examRequest",
+          "office": "EP",
+          "title": "EP examination request deadline (later of 6m from publication or ESR)"
+        },
+        {
+          "baselineDate": "2027-05-31",
+          "candidateDate": "2028-08-31",
+          "deltaDays": 458,
+          "milestoneID": "ep.renewal3",
+          "office": "EP",
+          "title": "EP Renewal fee, 3rd year"
+        },
+        {
+          "baselineDate": "2027-11-01",
+          "candidateDate": "2029-02-01",
+          "deltaDays": 458,
+          "milestoneID": "us.grace.postPublication",
+          "office": "US",
+          "title": "US 12-month post-publication grace window (applicant-derived publication)"
+        },
+        {
+          "baselineDate": "2028-05-01",
+          "candidateDate": "2029-08-01",
+          "deltaDays": 457,
+          "milestoneID": "cn.examRequest",
+          "office": "CN",
+          "title": "CN examination request deadline (36m)"
+        },
+        {
+          "baselineDate": "2028-05-31",
+          "candidateDate": "2029-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal4",
+          "office": "EP",
+          "title": "EP Renewal fee, 4th year"
+        },
+        {
+          "baselineDate": "2029-05-31",
+          "candidateDate": "2030-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal5",
+          "office": "EP",
+          "title": "EP Renewal fee, 5th year"
+        },
+        {
+          "baselineDate": "2030-05-31",
+          "candidateDate": "2031-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal6",
+          "office": "EP",
+          "title": "EP Renewal fee, 6th year"
+        },
+        {
+          "baselineDate": "2031-05-31",
+          "candidateDate": "2032-08-31",
+          "deltaDays": 458,
+          "milestoneID": "ep.renewal7",
+          "office": "EP",
+          "title": "EP Renewal fee, 7th year"
+        },
+        {
+          "baselineDate": "2032-05-31",
+          "candidateDate": "2033-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal8",
+          "office": "EP",
+          "title": "EP Renewal fee, 8th year"
+        },
+        {
+          "baselineDate": "2033-05-31",
+          "candidateDate": "2034-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal9",
+          "office": "EP",
+          "title": "EP Renewal fee, 9th year"
+        },
+        {
+          "baselineDate": "2034-05-31",
+          "candidateDate": "2035-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal10",
+          "office": "EP",
+          "title": "EP Renewal fee, 10th year"
+        },
+        {
+          "baselineDate": "2035-05-31",
+          "candidateDate": "2036-08-31",
+          "deltaDays": 458,
+          "milestoneID": "ep.renewal11",
+          "office": "EP",
+          "title": "EP Renewal fee, 11th year"
+        },
+        {
+          "baselineDate": "2036-05-31",
+          "candidateDate": "2037-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal12",
+          "office": "EP",
+          "title": "EP Renewal fee, 12th year"
+        },
+        {
+          "baselineDate": "2037-05-31",
+          "candidateDate": "2038-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal13",
+          "office": "EP",
+          "title": "EP Renewal fee, 13th year"
+        },
+        {
+          "baselineDate": "2038-05-31",
+          "candidateDate": "2039-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal14",
+          "office": "EP",
+          "title": "EP Renewal fee, 14th year"
+        },
+        {
+          "baselineDate": "2039-05-31",
+          "candidateDate": "2040-08-31",
+          "deltaDays": 458,
+          "milestoneID": "ep.renewal15",
+          "office": "EP",
+          "title": "EP Renewal fee, 15th year"
+        },
+        {
+          "baselineDate": "2040-05-31",
+          "candidateDate": "2041-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal16",
+          "office": "EP",
+          "title": "EP Renewal fee, 16th year"
+        },
+        {
+          "baselineDate": "2041-05-31",
+          "candidateDate": "2042-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal17",
+          "office": "EP",
+          "title": "EP Renewal fee, 17th year"
+        },
+        {
+          "baselineDate": "2042-05-31",
+          "candidateDate": "2043-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal18",
+          "office": "EP",
+          "title": "EP Renewal fee, 18th year"
+        },
+        {
+          "baselineDate": "2043-05-31",
+          "candidateDate": "2044-08-31",
+          "deltaDays": 458,
+          "milestoneID": "ep.renewal19",
+          "office": "EP",
+          "title": "EP Renewal fee, 19th year"
+        },
+        {
+          "baselineDate": "2044-05-31",
+          "candidateDate": "2045-08-31",
+          "deltaDays": 457,
+          "milestoneID": "ep.renewal20",
+          "office": "EP",
+          "title": "EP Renewal fee, 20th year"
+        },
+        {
+          "baselineDate": "2045-05-01",
+          "candidateDate": "2046-08-01",
+          "deltaDays": 457,
+          "milestoneID": "cn.term.expiry20y",
+          "office": "CN",
+          "title": "CN Statutory 20-year term expiry (estimated)"
+        },
+        {
+          "baselineDate": "2045-05-01",
+          "candidateDate": "2046-08-01",
+          "deltaDays": 457,
+          "milestoneID": "ep.term.expiry20y",
+          "office": "EP",
+          "title": "EP Statutory 20-year term expiry (estimated)"
+        },
+        {
+          "baselineDate": "2045-05-01",
+          "candidateDate": "2046-08-01",
+          "deltaDays": 457,
+          "milestoneID": "us.term.expiry20y",
+          "office": "US",
+          "title": "US Statutory 20-year term expiry (estimated)"
+        }
+      ],
+      "grandTotalDeltaMinor": 11250,
+      "officeDeltasMinor": {
+        "EP": 11250
+      },
+      "targetCurrency": "CAD",
+      "targetMinorUnitsPerMajor": 100,
+      "unverifiedNotice": "Estimate includes unverified schedule data (CN, EP, US); confirm official fee schedules and statutory dates before relying on this projection."
+    },
+    "schema": {
+      "major": 1,
+      "minor": 1
+    }
+  }
+}

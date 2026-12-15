@@ -1,0 +1,88 @@
+{
+ "kind": "compare",
+ "args": [
+  "--bundle",
+  "Core=US,CA,EP",
+  "--preset",
+  "europe",
+  "--preset",
+  "ip5",
+  "--filed",
+  "2026-01-15",
+  "--granted",
+  "filed+3y",
+  "--ep-path",
+  "up",
+  "--fx-to",
+  "CAD",
+  "--fx-rate",
+  "USD=1.38,EUR=1.50,GBP=1.75,CHF=1.55,JPY=0.0092,CNY=0.19,KRW=0.0010",
+  "--as-of",
+  "2026-06-01",
+  "--json"
+ ],
+ "output": {
+  "payload": [
+   {
+    "attorneyMinor": 0,
+    "grandTotalMinor": 9647093,
+    "id": "bundle.1",
+    "isCustom": true,
+    "missingFXCurrencies": [],
+    "name": "Core",
+    "offices": [
+     "US",
+     "CA",
+     "EP"
+    ],
+    "officialMinor": 9647093,
+    "targetCurrency": "CAD",
+    "targetMinorUnitsPerMajor": 100,
+    "translationMinor": 0,
+    "translationRequiredCount": 0
+   },
+   {
+    "attorneyMinor": 0,
+    "grandTotalMinor": 8552550,
+    "id": "preset.europe",
+    "isCustom": false,
+    "missingFXCurrencies": [],
+    "name": "Europe (EP, GB, CH)",
+    "offices": [
+     "EP",
+     "GB",
+     "CH"
+    ],
+    "officialMinor": 8552550,
+    "targetCurrency": "CAD",
+    "targetMinorUnitsPerMajor": 100,
+    "translationMinor": 0,
+    "translationRequiredCount": 1
+   },
+   {
+    "attorneyMinor": 0,
+    "grandTotalMinor": 11252348,
+    "id": "preset.ip5",
+    "isCustom": false,
+    "missingFXCurrencies": [],
+    "name": "IP5 (US, EP, JP, CN, KR)",
+    "offices": [
+     "US",
+     "EP",
+     "JP",
+     "CN",
+     "KR"
+    ],
+    "officialMinor": 11252348,
+    "targetCurrency": "CAD",
+    "targetMinorUnitsPerMajor": 100,
+    "translationMinor": 0,
+    "translationRequiredCount": 3
+   }
+  ],
+  "schema": {
+   "major": 1,
+   "minor": 1
+  }
+ }
+}

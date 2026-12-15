@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
+    <title>Benchwork Patent Planner: fees, renewals &amp; deadlines</title>
+    <meta name="description" content="Estimate official patent fees, renewals and deadlines across 57 patent offices (62 schedules). Estimates only, not legal advice." />
+    <link rel="icon" href="data:," />
+    <script type="module" src="/src/ui/themeInit.ts"></script>
+    <link rel="stylesheet" href="/src/theme.css" />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <div class="page">
+<header>
+  <h1>Benchwork Patent Planner</h1>
+  <p>Plan official fees, renewals and key deadlines for a patent family across 57 offices (62 schedules), by direct filing or the PCT route. Calculations run in your browser and your settings stay on this device.</p>
+</header>
+
+  <aside class="pf-disclaimer" role="note" aria-label="Disclaimer">
+    <strong>Estimates only. Not legal advice.</strong>
+    Reasonable efforts are made to ensure accuracy, but errors are possible. This tool is provided as is, without warranty or liability. Fees, exchange rates and laws change, so future figures are indicative only. Confirm every fee and date with the patent office or a registered patent agent, take particular care with grace periods, and never use this tool to track a real deadline.
+  </aside>
+
+  <div id="pf-app" class="pf-app" data-src="/data/" aria-busy="true">
+    <div id="pf-live-total" class="pf-visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <div id="pf-mobile-bar" class="pf-mobile-bar" aria-label="Quick estimate summary"></div>
+    <div class="pf-toolbar">
+      <div class="pf-seg" role="group" aria-label="Mode">
+        <button type="button" data-mode="fees" class="on" aria-pressed="true">Fee Planner</button>
+        <button type="button" data-mode="deadlines" aria-pressed="false">Project Deadlines</button>
+      </div>
+      <span class="pf-right pf-row pf-wrap">
+        <button type="button" class="pf-btn pf-notes-toolbar-btn" id="pf-notes-open">Notes &amp; Annotations</button>
+        <button type="button" class="pf-btn" id="pf-summary-open">Summary &amp; email</button>
+        <button type="button" class="pf-btn" id="pf-rules">Fee data: bundled</button>
+        <select class="pf-input pf-select-sm" id="pf-export" aria-label="Export">
+          <option value="">Export…</option>
+          <option value="csv">CSV</option>
+          <option value="json">JSON</option>
+          <option value="md">Markdown</option>
+          <option value="ics">Calendar (.ics)</option>
+          <option value="ptplan">Save plan (.ptplan.json)</option>
+          <option value="ptnotes">Save notes (.ptnotes.json)</option>
+          <option value="packet">Review Packet (.html)</option>
+          <option value="print">Print / PDF</option>
+        </select>
+        <button type="button" class="pf-btn" id="pf-reset">Reset</button>
+        <button type="button" class="pf-btn pf-fs-btn" id="pf-fullscreen" data-act="fullscreen-toggle" data-testid="pf-fullscreen-btn" aria-label="Expand to full screen" aria-pressed="false" title="Expand to full screen"><svg class="pf-fs-icon-expand" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"></path></svg><svg class="pf-fs-icon-compress" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M10 2.5V6h3.5M10 13.5V10h3.5M6 13.5V10H2.5"></path></svg><span class="pf-fs-label">Full screen</span></button>
+      </span>
+    </div>
+    <div class="pf-layout">
+      <aside id="pf-sidebar" class="pf-sidebar" aria-label="Settings"></aside>
+      <main id="pf-main" class="pf-main" aria-label="Results"><p class="pf-empty">Loading fee schedules…</p></main>
+    </div>
+    <p id="pf-status" class="pf-muted pf-small pf-status" aria-live="polite"></p>
+  </div>
+
+  <dialog id="pf-dialog" class="pf-dialog" role="dialog" aria-modal="true"><div id="pf-dialog-body"></div></dialog>
+
+<footer>Free and open source under the Apache License 2.0. Originally developed by Ismail Hameduddin at <a href="https://benchwork.ca">benchwork.ca</a>.</footer>
+    </div>
+    <script type="module" src="/src/ui/main.ts"></script>
+  </body>
+</html>
