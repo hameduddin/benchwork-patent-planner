@@ -1354,7 +1354,7 @@ function applyQuickTranslation() {
 
 const STAGE_FIELDS: [string, string][] = [
   ["firstFiling", "First filing"],
-  ["nationalPhase", "National phase entry"],
+  ["nationalPhase", "National/regional entry"],
   ["examination", "Examination"],
   ["grant", "Grant"],
   ["maintenancePerYear", "Maintenance (per year)"],
@@ -1836,7 +1836,7 @@ function act(el: HTMLElement, ev: Event) {
     // Jurisdictions
     case "base":
       return update((s) => {
-        s.base = v as State["base"];
+        s.base = input.type === "checkbox" ? (input.checked ? "pct" : "direct") : (v as State["base"]);
         syncLinkedDates(s);
       });
     case "ro":

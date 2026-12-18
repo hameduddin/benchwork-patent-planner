@@ -356,3 +356,64 @@ test("UI: relative DateSpec cascade helper, presets.json WIPO URL, and scenario 
   assert.match(feesHtml, /data-act="compare-csv"/);
   assert.match(feesHtml, /data-act="compare-md"/);
 });
+
+test("UI: PCT checkbox, route swap cue & dismissible tip, promoted direct filing dates, stage label, and attorney by-office list", () => {
+  const s = defaultState();
+  s.offices = ["US", "EP", "TW"];
+  const directSide = renderSidebar(makeCtx(s));
+  assert.match(directSide, /type="checkbox" data-act="base"/);
+  assert.match(directSide, /Include PCT application/);
+  assert.equal(/Base Filing:/.test(directSide), false);
+  assert.equal(/pf-route-tip/.test(directSide), false);
+  assert.equal(/pf-direct-dates/.test(directSide), false);
+  assert.match(directSide, /National\/regional entry/);
+  assert.equal(/Entering each country/.test(directSide), false);
+  assert.equal(/data-section="attorneyByOffice"/.test(directSide), false);
+
+  // Enable PCT, switch US to direct, set US filing date, enable attorney fees with custom US override.
+  s.base = "pct";
+  s.officeRoutes = { US: "direct" };
+  s.officeFiling = { US: "2026-04-01" };
+  s.attorney = true;
+  s.attorneyOverrides = { US: { currency: "USD", firstFiling: 400000 } };
+  const pctCtx = makeCtx(s);
+  const pctSide = renderSidebar(pctCtx);
+
+  assert.match(pctSide, /type="checkbox" data-act="base" checked/);
+  // Route tip appears directly before chips and can be dismissed.
+  const tipIdx = pctSide.indexOf("pf-route-tip");
+  const chipsIdx = pctSide.indexOf('<div class="pf-chips">');
+  assert.ok(tipIdx > 0 && tipIdx < chipsIdx, "route tip should appear before jurisdiction chips");
+  assert.match(pctSide, /data-act="toggle-open" data-v="pctRouteTipDismissed"/);
+  // Unlocked badge shows swap cue; locked TW badge does not.
+  assert.match(pctSide, /data-act="toggle-route" data-v="EP"[^>]*title="EP via PCT\. Click to switch to Direct\."[^>]*>PCT <span class="pf-route-swap"/);
+  assert.match(pctSide, /data-act="toggle-route" data-v="US"[^>]*title="US via Direct\. Click to switch to PCT\."[^>]*>Direct <span class="pf-route-swap"/);
+  assert.match(pctSide, /data-act="toggle-route" data-v="TW"[^>]*disabled>Direct<\/button>/);
+
+  // Promoted direct filing date appears above officeDates without duplication inside officeDates.
+  const promotedIdx = pctSide.indexOf("pf-direct-dates");
+  const officeDatesIdx = pctSide.indexOf('data-section="officeDates"');
+  assert.ok(promotedIdx > 0 && promotedIdx < officeDatesIdx, "Direct Filing Dates should appear above officeDates");
+  assert.match(pctSide.slice(promotedIdx, officeDatesIdx), /aria-label="Filing date for US"[^>]*value="2026-04-01"/);
+  assert.match(pctSide.slice(promotedIdx, officeDatesIdx), /Needed for a direct filing in TW/);
+  const insideOfficeDates = pctSide.slice(officeDatesIdx);
+  assert.equal(/aria-label="Filing date for US"/.test(insideOfficeDates), false);
+  assert.match(insideOfficeDates, /Jurisdiction-Specific Dates \(optional\)/);
+
+  // Attorney stage select and fee pills use National/regional entry.
+  assert.match(pctSide, /<option value="nationalPhase">National\/regional entry<\/option>/);
+  assert.equal(/Entering each country/.test(pctSide), false);
+  const pctFees = renderFees(pctCtx);
+  assert.equal(/Entering each country/.test(pctFees), false);
+  assert.match(pctFees, /National\/regional entry/);
+
+  // Attorney By office collapsible list exposes edit-estimate per active office.
+  assert.match(pctSide, /data-section="attorneyByOffice"/);
+  assert.match(pctSide, /By office \(1 custom\)/);
+  assert.match(pctSide, /data-act="edit-estimate" data-v="US"/);
+  assert.match(pctSide, /data-act="edit-estimate" data-v="EP"/);
+
+  // Dismissing tip hides it.
+  s.open.pctRouteTipDismissed = true;
+  assert.equal(/pf-route-tip/.test(renderSidebar(makeCtx(s))), false);
+});

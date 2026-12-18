@@ -38,7 +38,7 @@ import type { PlanLine } from "./types.ts";
 
 const STAGE_SHORT: Record<string, string> = {
   firstFiling: "Filing",
-  nationalPhase: "Entering each country",
+  nationalPhase: "National/regional entry",
   examination: "Exam",
   grant: "Grant",
   maintenance: "Maintenance",

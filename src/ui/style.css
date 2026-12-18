@@ -131,6 +131,8 @@
 .pf-daterow { border-bottom: 1px dashed var(--border); padding-bottom: 0.4rem; display: flex; flex-direction: column; gap: 0.25rem; }
 .pf-daterow-top { display: flex; align-items: center; justify-content: space-between; }
 .pf-officedates { border-top: 1px solid var(--border); padding: 0.35rem 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.pf-direct-dates .pf-step + .pf-officedates { border-top: 0; padding-top: 0; }
+.pf-direct-dates .pf-officedates:last-child { padding-bottom: 0; }
 .pf-fxrow > label { display: grid; grid-template-columns: 4.5rem 6.5rem 2.2rem; align-items: center; gap: 0.35rem; font-size: 12px; }
 
 .pf-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
@@ -141,8 +143,13 @@
 .pf-chip button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .pf-chip-check { color: var(--accent) !important; }
 .pf-chip-code { font-weight: 600; font-size: 12px; padding: 0 0.1rem; }
-.pf-route { border: 1px solid var(--border) !important; border-radius: 4px !important; font-size: 10px !important; padding: 0 0.3rem !important; min-width: auto !important; min-height: 24px !important; }
-.pf-route.pct { background: var(--accent-soft) !important; color: var(--accent) !important; }
+.pf-route { display: inline-flex !important; align-items: center; gap: 0.18rem; border: 1px solid var(--input-border, var(--border)) !important; background: var(--surface) !important; color: var(--text) !important; border-radius: 4px !important; font-size: 10.5px !important; font-weight: 500; padding: 0 0.35rem !important; min-width: auto !important; min-height: 24px !important; line-height: 1.2; box-shadow: 0 1px 0 rgb(0 0 0 / 0.05); transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease; }
+.pf-route.pct { background: var(--accent-soft) !important; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)) !important; color: var(--accent) !important; }
+.pf-route:hover:not(:disabled) { border-color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 14%, var(--surface)) !important; color: var(--accent) !important; }
+.pf-route:disabled { box-shadow: none; background: transparent !important; border-style: dashed !important; }
+.pf-route-swap { font-size: 10px; opacity: 0.72; }
+.pf-route:hover:not(:disabled) .pf-route-swap { opacity: 1; }
+.pf-route-tip { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.45rem; padding: 0.35rem 0.55rem; }
 .pf-yr { min-width: 2.6rem; }
 
 /* Results */
@@ -317,6 +324,9 @@
 .pf-entrow { display: flex; align-items: center; gap: 0.35rem; font-size: 12px; }
 .pf-entrow > span { width: 2.6rem; font-weight: 600; }
 .pf-entrow select { flex: 1; min-width: 0; }
+.pf-attlist { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.3rem; }
+.pf-attrow { display: flex; align-items: center; gap: 0.4rem; font-size: 12px; padding: 0.1rem 0; }
+.pf-attrow-name { min-width: 2.6rem; }
 .pf-input.edited { border-color: #ea580c; }
 /* Informational link-button (reference material, not an action). */
 .pf-info-btn { border: 1px solid color-mix(in srgb, #d97706 45%, var(--border)); background: color-mix(in srgb, #f59e0b 9%, var(--surface)); color: var(--warn-text, #9a3412); border-radius: 999px; padding: 0.2rem 0.65rem; min-height: 26px; font-size: 12px; cursor: pointer; margin-right: 1rem; }
