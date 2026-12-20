@@ -321,35 +321,45 @@ function banners(ctx: Ctx, shown: number, total: number): string {
       <ul class="pf-small">${anomalies.map((w) => `<li>${escUi(w)}</li>`).join("")}</ul>
       <div class="pf-small">Check your Filing, Priority, and Grant dates in the sidebar. Dates derived from an inverted order may be invalid.</div></div>`;
   }
-  if (dl.counselNotice) out += `<div class="pf-callout info pf-small">${escUi(roleNeutralDeadlinesText(dl.counselNotice))}</div>`;
-  const upAllowed = allowsUnitaryPatent(grantDate(s));
-  const unverified = [...new Set((dl.unverifiedScheduleWarnings ?? []).filter(
-    (w) => !(!upAllowed && /^EP-UP\b/.test(w)),
-  ))];
-  if (unverified.length) {
-    const offices = [...new Set(unverified.map((w) => w.split(" ")[0]))].sort();
-    out += `<details class="pf-callout warn pf-small pf-nested" data-section="dlUnverified"${s.open.dlUnverified ? " open" : ""}>
-      <summary><strong>Unverified schedules (${offices.length}):</strong> ${esc(offices.join(", "))}. Bundled schedules are unverified by default; confirm against each office’s official schedule.</summary>
-      <ul>${unverified.map((w) => `<li>${escUi(w)}</li>`).join("")}</ul>
-    </details>`;
-  }
-  if (dl.holidayNotices?.length) {
-    const uniqueHol = [...new Set(dl.holidayNotices)];
-    out += `<div class="pf-callout warn pf-small"><div class="pf-strong">Holiday calendar horizon</div><ul>${uniqueHol
-      .map((n) => `<li>${escUi(n)}</li>`)
-      .join("")}</ul></div>`;
-  }
-  if (dl.routeNotes.length) {
-    const uniqueRouteNotes = [...new Set(dl.routeNotes)];
-    const route = dl.filingRoute === "pctNationalPhase" ? "PCT National Phase" : "Direct Filing";
-    out += `<div class="pf-callout info"><div class="pf-strong pf-small">${route}${dl.pctISA ? ` · ISA/${esc(dl.pctISA)}` : ""}</div><ul>${uniqueRouteNotes.map((n) => `<li${WARN_NOTE_RE.test(n) ? ' class="warn"' : ""}>${escUi(n)}</li>`).join("")}</ul></div>`;
-  }
   const pa = dl.priorityRestorationAlerts as unknown as { office: string; severity: string; message: string; cutoffDate: string; sourceURL: string; sourceLabel: string; standard: string }[];
   if (pa.length) {
     const expired = pa.some((a) => a.severity === "expired");
     out += `<div class="pf-callout ${expired ? "error" : "warn"}"${expired ? ' role="alert"' : ""}><div class="pf-strong">${expired ? "Priority Period Alert: Expired or Restoration Required" : "Priority Restoration Must Be Requested (12–14 Month Window)"}</div>
       <div class="pf-small pf-muted">Restoration of priority is not automatic: it must be formally requested, normally within 2 months of the 12-month deadline, and satisfy the office’s standard.</div>
       <ul class="pf-small">${pa.map((a) => `<li><strong>${esc(a.office)}</strong>: ${escUi(dedupeOfficePrefix(a.office, roleNeutralDeadlinesText(a.message)))} · Standard: ${esc(a.standard)} · Cutoff: ${esc(prettyDate(a.cutoffDate))} · ${link(a.sourceURL, a.sourceLabel)}</li>`).join("")}</ul></div>`;
+  }
+
+  // Fold non-critical informational banners into 1 compact Notices strip so the timeline sits cleanly above the fold.
+  const upAllowed = allowsUnitaryPatent(grantDate(s));
+  const unverified = [...new Set((dl.unverifiedScheduleWarnings ?? []).filter(
+    (w) => !(!upAllowed && /^EP-UP\b/.test(w)),
+  ))];
+  const uniqueHol = [...new Set(dl.holidayNotices ?? [])];
+  const uniqueRouteNotes = [...new Set(dl.routeNotes)];
+  const infoSections: string[] = [];
+  if (unverified.length) {
+    const offices = [...new Set(unverified.map((w) => w.split(" ")[0]))].sort();
+    infoSections.push(`<div><strong>Unverified schedules (${offices.length}):</strong> ${esc(offices.join(", "))}. Bundled schedules are unverified by default; confirm against each office’s official schedule.<ul>${unverified.map((w) => `<li>${escUi(w)}</li>`).join("")}</ul></div>`);
+  }
+  if (uniqueHol.length) {
+    infoSections.push(`<div><strong>Holiday calendar horizon</strong><ul>${uniqueHol.map((n) => `<li>${escUi(n)}</li>`).join("")}</ul></div>`);
+  }
+  if (uniqueRouteNotes.length) {
+    const route = dl.filingRoute === "pctNationalPhase" ? "PCT National Phase" : "Direct Filing";
+    infoSections.push(`<div><strong>${route}${dl.pctISA ? ` · ISA/${esc(dl.pctISA)}` : ""} route notes</strong><ul>${uniqueRouteNotes.map((n) => `<li${WARN_NOTE_RE.test(n) ? ' class="warn"' : ""}>${escUi(n)}</li>`).join("")}</ul></div>`);
+  }
+  if (dl.counselNotice) {
+    infoSections.push(`<div class="pf-muted">${escUi(roleNeutralDeadlinesText(dl.counselNotice))}</div>`);
+  }
+  if (infoSections.length) {
+    const hasWarn = unverified.length > 0 || uniqueHol.length > 0 || uniqueRouteNotes.some((n) => WARN_NOTE_RE.test(n));
+    out += `<details class="pf-dl-notices" data-section="dlNotices"${s.open.dlNotices ? " open" : ""}>
+      <summary class="pf-row pf-between pf-small">
+        <span class="pf-muted">Informational projections: confirm every date with a qualified patent professional.</span>
+        <span class="pf-notices-btn${hasWarn ? " warn" : ""}">${hasWarn ? "⚠ " : ""}${infoSections.length} notice${infoSections.length === 1 ? "" : "s"} &#9662;</span>
+      </summary>
+      <div class="pf-hero-drawer pf-notices-unified">${infoSections.join("")}</div>
+    </details>`;
   }
   if (shown < total) out += `<div class="pf-muted pf-small">Showing ${shown} of ${total} items matching the active Types, Offices, Phases, and Years filters. <button type="button" class="pf-linkbtn" data-act="dl-show-all">Show All</button></div>`;
   return out;

@@ -153,7 +153,6 @@ function jurisdictions(ctx: Ctx, forceOpen = false): string {
   const pct = pctActive(s);
   const nat = nationalOffices(s);
   const active = nat.filter((o) => !s.muted.includes(o)).length;
-  let out = `<div class="pf-row pf-wrap">${checkbox("base", s.base === "pct", "Include PCT application", 'data-demo="toggle-pct"')}<span class="pf-muted pf-right">${active}/${nat.length} active</span></div>`;
 
   const presets = cat.presets?.officePresets ?? PRESETS;
   const ros = cat.presets?.receivingOffices ?? RECEIVING_OFFICES;
@@ -161,51 +160,60 @@ function jurisdictions(ctx: Ctx, forceOpen = false): string {
   const nonPct = cat.presets?.nonPCTOffices ?? NON_PCT;
   const timeLimitsURL = wipoPCTTimeLimitsURL(cat.presets);
 
-  if (pct) {
-    const roCode = s.ro.slice(3);
-    const isas = cat.isas[roCode] ?? [];
-    out += `<div class="pf-subpanel">
-      <div class="pf-step">1 · Receiving Office (RO)</div>
-      ${seg("ro", ros.map((r) => [r.code, r.shortLabel] as [string, string]), s.ro)}
-      <div class="pf-step">2 · Searching Authority (ISA)</div>
-      <select class="pf-input" data-act="isa" aria-label="Searching Authority (ISA)">${isas
-        .map((a) => `<option value="${esc(a.code)}"${a.code === s.isa ? " selected" : ""}>ISA/${esc(a.code)}: ${esc(a.name)}</option>`)
-        .join("")}</select>
-      <div class="pf-muted pf-small">Target Jurisdictions${timeLimitsURL ? ` · ${link(timeLimitsURL, "WIPO Time Limits")}` : ""}</div>
-    </div>`;
-  }
-
-  out += `<div class="pf-row pf-wrap">${presets.slice(0, 3)
+  // Unified Searchable Jurisdiction Combobox (replaces 3 stacked preset/add/clear rows!)
+  const presetBtns = presets
     .map((p) => {
       const demoAttr = p.name.toLowerCase() === "europe" ? ' data-demo="preset-europe"' : "";
-      return `<button type="button" class="pf-btn" data-act="preset" data-v="${esc(p.name)}"${demoAttr}>${esc(p.name)}</button>`;
+      return `<button type="button" class="pf-combo-preset" data-act="preset" data-v="${esc(p.name)}"${demoAttr} title="${esc(p.offices.join(", "))}">${esc(p.name)}</button>`;
     })
-    .join("")}
-    <select class="pf-input pf-select-sm" data-act="preset-menu" aria-label="Presets">
-      <option value="">Presets…</option>
-      ${presets.map((p) => `<option value="set:${esc(p.name)}">${esc(p.name)} (${p.offices.join(", ")})</option>`).join("")}
-      <optgroup label="Add preset (additive)">${presets.map((p) => `<option value="add:${esc(p.name)}">+ ${esc(p.name)}</option>`).join("")}</optgroup>
-      <option value="clear">Clear All</option>
-    </select></div>`;
-
-  const groups = cat.regions
+    .join("");
+  const officeOpts = cat.regions
     .map((region) => {
       const items = cat.feeOffices
         .filter((o) => !o.startsWith("WO.") && o !== "EP-UP" && cat.sources[o]?.region === region)
         .sort();
       if (!items.length) return "";
-      return `<optgroup label="${esc(region)}">${items
-        .map((o) => `<option value="${esc(o)}">${s.offices.includes(o) ? "✓ " : ""}${esc(o)}: ${esc(cat.sources[o]?.name ?? o)} (${esc(cat.sources[o]?.currency ?? "")})</option>`)
-        .join("")}</optgroup>`;
+      return `<div class="pf-combo-group" data-combo-group="${esc(region)}"><div class="pf-combo-group-lbl">${esc(region)}</div>${items
+        .map((o) => {
+          const on = s.offices.includes(o);
+          const name = cat.sources[o]?.name ?? o;
+          const cur = cat.sources[o]?.currency ?? "";
+          const searchStr = `${o} ${name} ${cur} ${region}`.toLowerCase();
+          return `<button type="button" role="option" aria-selected="${on}" class="pf-combo-item${on ? " on" : ""}" data-act="combo-office" data-v="${esc(o)}" data-search="${esc(searchStr)}"><span><span class="pf-combo-ck" aria-hidden="true">${on ? "✓" : ""}</span><strong>${esc(o)}</strong> <span class="pf-muted">${esc(name)}</span></span><span class="pf-muted pf-small">${esc(cur)}</span></button>`;
+        })
+        .join("")}</div>`;
     })
     .join("");
-  out += `<div class="pf-row"><select class="pf-input" data-act="add-office" aria-label="Add office"><option value="">+ Add Office…</option>${groups}</select><button type="button" class="pf-btn" data-act="clear-offices">Clear</button></div>`;
+
+  let out = `<div class="pf-row pf-between pf-small pf-jur-meta-row">
+    <span class="pf-muted">${active}/${nat.length} active</span>
+    ${nat.length ? `<button type="button" class="pf-linkbtn" data-act="clear-offices">Clear</button>` : ""}
+  </div>
+  <div class="pf-jur-combo" id="pf-jur-combo-wrap">
+    <input type="search" id="pf-jur-combo" class="pf-input pf-jur-combo-input" role="combobox" aria-autocomplete="list" placeholder="+ Add office or preset…" autocomplete="off" aria-label="Add patent office or preset" aria-expanded="false" aria-controls="pf-jur-combo-menu"/>
+    <span class="pf-combo-kbd" aria-hidden="true">/</span>
+    <div id="pf-jur-combo-menu" class="pf-jur-combo-menu" hidden>
+      <div class="pf-combo-presets-wrap" data-combo-presets>
+        <div class="pf-combo-group-lbl">Quick Presets</div>
+        <div class="pf-combo-presets">${presetBtns}</div>
+      </div>
+      <div class="pf-combo-list" role="listbox" aria-label="Patent offices">${officeOpts}</div>
+      <p class="pf-combo-empty pf-muted pf-small" data-combo-empty hidden>No matching offices found.</p>
+    </div>
+  </div>`;
 
   if (!nat.length) {
-    out += `<p class="pf-muted pf-small">No offices selected. Choose a preset or + Add Office.</p>`;
+    out += `<p class="pf-muted pf-small">No offices selected. Type above to add an office or preset.</p>`;
   } else {
     if (pct && !s.open.pctRouteTipDismissed) {
-      out += `<div class="pf-callout info pf-small pf-route-tip" role="note"><span>Tip: click <strong>PCT ⇄</strong> or <strong>Direct ⇄</strong> on any jurisdiction below to mix routes. Faded badges cannot be changed.</span><button type="button" class="pf-linkbtn nowrap" data-act="toggle-open" data-v="pctRouteTipDismissed">Got it</button></div>`;
+      out += `<div class="pf-route-tip pf-tip-ink" role="note">
+        <span class="pf-tip-ic" aria-hidden="true">✦</span>
+        <div class="pf-tip-body">
+          <span class="pf-tip-kicker">Quick tip</span>
+          Click <strong>PCT ⇄</strong> or <strong>Direct ⇄</strong> on any jurisdiction below to mix routes. Faded badges cannot be changed.
+        </div>
+        <button type="button" class="pf-tip-cta nowrap" data-act="toggle-open" data-v="pctRouteTipDismissed">Got it</button>
+      </div>`;
     }
     out += `<div class="pf-chips">${nat
       .map((o) => {
@@ -231,7 +239,47 @@ function jurisdictions(ctx: Ctx, forceOpen = false): string {
       .join("")}</div>`;
   }
 
-  out += epPostGrantPanel(ctx);
+  // Filing Route & PCT controls: inline in Settings: Full, compact click-to-edit popover token in Sidebar!
+  const roCode = s.ro.slice(3);
+  const isas = cat.isas[roCode] ?? [];
+  const pctSubPanel = pct
+    ? `<div class="pf-subpanel">
+        <div class="pf-step">1 · Receiving Office (RO)</div>
+        ${seg("ro", ros.map((r) => [r.code, r.shortLabel] as [string, string]), s.ro)}
+        <div class="pf-step">2 · Searching Authority (ISA)</div>
+        <select class="pf-input" data-act="isa" aria-label="Searching Authority (ISA)">${isas
+          .map((a) => `<option value="${esc(a.code)}"${a.code === s.isa ? " selected" : ""}>ISA/${esc(a.code)}: ${esc(a.name)}</option>`)
+          .join("")}</select>
+        <div class="pf-muted pf-small">Target Jurisdictions${timeLimitsURL ? ` · ${link(timeLimitsURL, "WIPO Time Limits")}` : ""}</div>
+      </div>`
+    : "";
+  const routeControlsHtml = `${checkbox("base", s.base === "pct", "Include PCT application", 'data-demo="toggle-pct"')}${pctSubPanel}`;
+  const routeTokLabel = pct ? `PCT · RO/${roCode}${s.isa ? ` · ISA/${s.isa}` : ""}` : "Direct filing";
+
+  const epPanelHtml = epPostGrantPanel(ctx);
+  if (forceOpen) {
+    out += `<div class="pf-route-inline">${routeControlsHtml}</div>${epPanelHtml}`;
+  } else {
+    out += `<details class="pf-pop pf-tok-pop" data-section="popRoute"${s.open.popRoute ? " open" : ""}>
+      <summary class="pf-tok-row"><span class="pf-tok-lbl">Filing route</span><span class="pf-tok-val">${esc(routeTokLabel)} <span class="pf-tok-chev" aria-hidden="true">▾</span></span></summary>
+      <div class="pf-tok-body">${routeControlsHtml}</div>
+    </details>`;
+    if (epPanelHtml) {
+      const epG = ctx.epGuidance ?? epPathGuidanceFor(s, cat.epMembership, undefined, ctx.asOf);
+      const baseTitle = epG.noUnitaryPatentNote
+        ? "Classic (pre-UPC)"
+        : (epGrantPathModeTitles[s.epMode] ?? "Undecided");
+      const valSuffix =
+        s.epMode !== "undecided" && s.epStates.length
+          ? ` (${s.epStates.slice(0, 3).join(", ")}${s.epStates.length > 3 ? ` +${s.epStates.length - 3}` : ""})`
+          : "";
+      const epTokLabel = `${baseTitle}${valSuffix}`;
+      out += `<details class="pf-pop pf-tok-pop" data-section="popEP"${s.open.popEP ? " open" : ""}>
+        <summary class="pf-tok-row"><span class="pf-tok-lbl">EP post-grant</span><span class="pf-tok-val">${esc(epTokLabel)} <span class="pf-tok-chev" aria-hidden="true">▾</span></span></summary>
+        <div class="pf-tok-body">${epPanelHtml}</div>
+      </details>`;
+    }
+  }
 
   const hybrid = pct && Object.values(s.officeRoutes).includes("direct");
   const routeWord = !pct ? "Direct" : hybrid ? "Hybrid" : `PCT/${s.ro.slice(3)}`;
@@ -317,8 +365,7 @@ function dates(ctx: Ctx, forceOpen = false): string {
       extra: `<div class="pf-row pf-wrap"><button type="button" class="pf-linkbtn" data-act="grant-default">Set to filing + 3 yr</button>${grantLinkBadge}</div>`,
     });
   }
-  if (s.disclosure.on) set++;
-  out += dateRow({
+  const disclosureBlock = dateRow({
     key: "disclosure",
     title: "Public Disclosure / Launch Date",
     help: "A past public disclosure or a planned launch; checks grace periods office by office.",
@@ -327,17 +374,24 @@ function dates(ctx: Ctx, forceOpen = false): string {
     inputDemo: "input-disclosure-date",
     extra: s.disclosure.on ? seg("disclosure-kind", [["existing", "Past Disclosure"], ["planned", "Planned Launch"]], s.disclosure.kind) : "",
   });
-  if (s.publication.on) set++;
-  out += dateRow({
+  const publicationBlock = `${dateRow({
     key: "publication",
     title: "Earliest Publication Date",
     help: "Defaults to 18 months from priority unless an earlier publication date is entered.",
     on: s.publication.on,
     value: s.publication.value,
-  });
-  if (!s.publication.on) out += `<p class="pf-muted pf-small">Using 18m default publication window.</p>`;
+  })}${s.publication.on ? "" : `<p class="pf-muted pf-small">Using 18m default publication window.</p>`}`;
 
-  out += `<details class="pf-nested" data-section="dateCascade"${s.open.dateCascade ? " open" : ""}>
+  if (s.disclosure.on) {
+    set++;
+    out += disclosureBlock;
+  }
+  if (s.publication.on) {
+    set++;
+    out += publicationBlock;
+  }
+
+  const cascadeBlock = `<details class="pf-nested" data-section="dateCascade"${s.open.dateCascade ? " open" : ""}>
     <summary>Relative Date Cascade (e.g. filed+3y)</summary>
     <div class="pf-row pf-wrap">
       <select class="pf-input pf-select-sm" id="pf-dc-key" aria-label="Target date">
@@ -387,12 +441,13 @@ function dates(ctx: Ctx, forceOpen = false): string {
     const search = s.searchRequested && offersSearchRequest(s, o);
     return count + (ownFiling ? 1 : 0) + (ownPriority ? 1 : 0) + (search ? 1 : 0);
   }, 0);
+  let officeDatesBlock = "";
   if (offices.length) {
     const summaryParts: string[] = [];
     if (overrides) summaryParts.push(`${overrides} override${overrides === 1 ? "" : "s"}${deSearchActive ? " · DE search" : ""}`);
     if (unusedDates) summaryParts.push(`${unusedDates} unused date${unusedDates === 1 ? "" : "s"}`);
     const summaryMeta = summaryParts.length ? summaryParts.join(" · ") : "optional";
-    out += `<details class="pf-nested" data-section="officeDates"${s.open.officeDates ? " open" : ""}>
+    officeDatesBlock = `<details class="pf-nested" data-section="officeDates"${s.open.officeDates ? " open" : ""}>
       <summary>Jurisdiction-Specific Dates (${summaryMeta})</summary>
       ${offices
         .map((o) => {
@@ -428,7 +483,27 @@ function dates(ctx: Ctx, forceOpen = false): string {
     </details>`;
   }
 
-  out += checkbox("holidays", s.adjustHolidays, "Adjust deadlines for weekends &amp; holidays");
+  const holidayCheck = checkbox("holidays", s.adjustHolidays, "Adjust deadlines for weekends &amp; holidays");
+  if (forceOpen) {
+    if (!s.disclosure.on) out += disclosureBlock;
+    if (!s.publication.on) out += publicationBlock;
+    out += cascadeBlock + officeDatesBlock + holidayCheck;
+  } else {
+    const extraCount = (overrides > 0 ? overrides : 0) + (s.adjustHolidays ? 1 : 0);
+    const extraMeta = extraCount > 0 ? ` (${extraCount} active)` : "";
+    const extraInner = [
+      !s.disclosure.on ? disclosureBlock : "",
+      !s.publication.on ? publicationBlock : "",
+      cascadeBlock,
+      officeDatesBlock,
+      holidayCheck,
+    ].join("");
+    const datesExtraOpen = s.open.popDatesExtra === true || (s.open.popDatesExtra === undefined && (overrides > 0 || unusedDates > 0));
+    out += `<details class="pf-pop pf-tok-pop pf-dates-more" data-section="popDatesExtra"${datesExtraOpen ? " open" : ""}>
+      <summary class="pf-linkbtn pf-dates-more-btn">+ Add date or option${esc(extraMeta)} &#9662;</summary>
+      <div class="pf-tok-body">${extraInner}</div>
+    </details>`;
+  }
 
   const dateBadgeParts: string[] = [];
   if (s.disclosure.on) dateBadgeParts.push("Disclosure");
@@ -584,7 +659,7 @@ export function neededCurrencies(ctx: Ctx): string[] {
   const tiersVisible =
     s.open.compare === true ||
     s.open.feeLens === "compare" ||
-    (s.open.npeTab === "tiers" && (s.open.npeExpanded === true || (pctActive(s) && s.open.npeMinimized !== true)));
+    (s.open.npeTab === "tiers" && s.open.npeExpanded === true);
   if (tiersVisible) for (const r of ctx.compare?.rows ?? []) for (const c of r.missingFX) set.add(c);
   for (const r of ctx.epRoutes ?? []) for (const c of r.missingFXCurrencies) set.add(c);
   set.delete(s.target);

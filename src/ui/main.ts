@@ -49,7 +49,7 @@ import { convertAmount } from "../engine/fx.ts";
 import { addDays as addDaysEngine, daysBetween as daysBetweenEngine } from "../engine/dates.ts";
 import { addMonths, isDate, isPlausibleDate, prettyDate, todayLocal } from "./dates.ts";
 import { renderDeadlines, renderGrace, visibleItems } from "./deadlines.ts";
-import { renderFees } from "./fees.ts";
+import { lineMatchesFeeFilter, renderFees } from "./fees.ts";
 import { buildExampleState, EXAMPLE_PLANS } from "./examples.ts";
 import { createFullscreenController } from "./fullscreen.ts";
 import { loadAtlas, mountMaps, type CountryState } from "./map.ts";
@@ -657,6 +657,12 @@ function recompute(opts: { deferRender?: boolean; skipSave?: boolean } = {}) {
       Boolean(s.open.compare) ||
       s.open.feeLens === "compare" ||
       (s.open.npeTab === "tiers" && (Boolean(s.open.npeExpanded) || (pctActive(s) && s.open.npeMinimized !== true)));
+    if (ctx.activeFeeFilter && ctx.plan) {
+      const hasMatch = ctx.plan.lines.some((l) => l.included && lineMatchesFeeFilter(l, ctx));
+      if (!hasMatch) ctx.activeFeeFilter = undefined;
+    } else if (!ctx.plan) {
+      ctx.activeFeeFilter = undefined;
+    }
     if (ctx.plan && (tiersActive || (ctx.compare && ctx.compare.rows.length > 0))) runCompare();
   } else if (active.length) {
     try {
@@ -1150,11 +1156,6 @@ function syncChromeAndSlots() {
       scenariosSlotEl.innerHTML = "";
     } else {
       const activeId = typeof s.open.activeExample === "string" ? s.open.activeExample : "";
-      const nat = activeOffices(s).filter((o) => !o.startsWith("WO."));
-      const routeWord = !pctActive(s) ? "Direct" : Object.values(s.officeRoutes).includes("direct") ? "Hybrid" : "PCT";
-      const statusText = activeId
-        ? `Scenario: ${SCENARIO_PILLS.find((p) => p.id === activeId)?.title ?? activeId}`
-        : `${routeWord} (${nat.slice(0, 4).join(", ")}${nat.length > 4 ? ` +${nat.length - 4}` : ""})`;
       scenariosSlotEl.innerHTML = `<div class="pf-scenario-strip" data-demo="btn-examples" data-testid="starter-scenarios-strip">
         <span class="pf-scenario-label">Start from:</span>
         <div class="pf-scenario-pills">
@@ -1163,7 +1164,6 @@ function syncChromeAndSlots() {
               `<button type="button" class="pf-scenario-pill${activeId === p.id ? " on" : ""}" data-act="scenario-load" data-v="${esc(p.id)}" aria-pressed="${activeId === p.id}"><strong>${esc(p.title)}</strong> <span>${esc(p.sub)}</span></button>`,
           ).join("")}
         </div>
-        <span class="pf-scenario-status">${esc(statusText)}</span>
         <button type="button" class="pf-btn pf-btn-ghost pf-scenario-hide" data-act="scenarios-toggle" data-v="hide" title="Collapse starter examples into Examples button">Hide &times;</button>
       </div>`;
     }
@@ -1313,6 +1313,7 @@ function snapshotUI() {
   const inside = Boolean(a && root.contains(a));
   const values = new Map<string, string>();
   root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#pf-sidebar [id], #pf-main [id]").forEach((el) => {
+    if (el.id === "pf-jur-combo") return;
     if ("value" in el && (el.tagName === "INPUT" || el.tagName === "SELECT")) values.set(el.id, el.value);
   });
   const isSelectableText =
@@ -1371,7 +1372,7 @@ function restoreUI(k: ReturnType<typeof snapshotUI>) {
   pendingFocusTarget = null;
   if (!k.focus) return;
   const el = root.querySelector<HTMLElement>(k.focus);
-  if (!el || el.hidden) return;
+  if (!el || el.hidden || el.closest("[hidden]")) return;
   el.focus({ preventScroll: true });
   if (
     k.caret &&
@@ -2283,6 +2284,7 @@ function act(el: HTMLElement, ev: Event) {
         ctx.whatIf = undefined;
         ctx.resetSafeguardOpen = false;
         ctx.activeHeroDrawer = snap.activeHeroDrawer;
+        ctx.activeFeeFilter = undefined;
         ctx.timelinePanOffsetDays = snap.timelinePanOffsetDays ?? 0;
         ctx.timelineScrollLeft = snap.timelineScrollLeft ?? 0;
         ctx.toast = undefined;
@@ -2343,7 +2345,7 @@ function act(el: HTMLElement, ev: Event) {
       if (lens === "compare") {
         s.open.compare = true;
         runCompare();
-      } else if (!(s.open.npeTab === "tiers" && (s.open.npeExpanded === true || (pctActive(s) && s.open.npeMinimized !== true)))) {
+      } else if (!(s.open.npeTab === "tiers" && s.open.npeExpanded === true)) {
         s.open.compare = false;
       }
       render();
@@ -2405,15 +2407,47 @@ function act(el: HTMLElement, ev: Event) {
       else window.scrollTo({ top: 0, behavior });
       return;
     }
+    case "fee-filter-gate": {
+      const nextGate = ctx.activeFeeFilter?.gate === v ? undefined : v;
+      const label = el.dataset.label || v;
+      ctx.activeFeeFilter = nextGate ? { gate: nextGate, label } : undefined;
+      if (nextGate && ctx.plan) {
+        s.open.feeLens = "offices";
+        for (const t of ctx.plan.officeTotals) {
+          const hasMatch = ctx.plan.lines.some((l) => l.office === t.office && l.included && lineMatchesFeeFilter(l, ctx));
+          if (hasMatch) s.open[`office:${t.office}`] = true;
+        }
+      }
+      render({ skipSave: true });
+      return;
+    }
+    case "fee-filter-kind": {
+      const kind = v === "attorney" || v === "translation" ? v : "official";
+      const nextKind = ctx.activeFeeFilter?.kind === kind ? undefined : kind;
+      const labels = { official: "Official fees", attorney: "Est. Attorney", translation: "Est. Translation" };
+      ctx.activeFeeFilter = nextKind ? { kind: nextKind, label: labels[nextKind] } : undefined;
+      if (nextKind && ctx.plan) {
+        s.open.feeLens = "offices";
+        for (const t of ctx.plan.officeTotals) {
+          const hasMatch = ctx.plan.lines.some((l) => l.office === t.office && l.included && lineMatchesFeeFilter(l, ctx));
+          if (hasMatch) s.open[`office:${t.office}`] = true;
+        }
+      }
+      render({ skipSave: true });
+      return;
+    }
+    case "fee-filter-clear":
+      ctx.activeFeeFilter = undefined;
+      render({ skipSave: true });
+      return;
     // Jurisdictions
     case "base":
       return update((s) => {
         const nextBase = input.type === "checkbox" ? (input.checked ? "pct" : "direct") : (v as State["base"]);
         s.base = nextBase;
         if (nextBase === "pct") {
-          s.open.npeExpanded = true;
           s.open.npeMinimized = false;
-          if (liveTotalEl) liveTotalEl.textContent = "PCT route enabled. Quick Compare opened.";
+          if (liveTotalEl) liveTotalEl.textContent = "PCT route enabled.";
         }
         syncLinkedDates(s);
       });
@@ -2444,6 +2478,13 @@ function act(el: HTMLElement, ev: Event) {
         }
       });
     }
+    case "combo-office":
+      update((s) => {
+        if (s.offices.includes(v)) setOffices(s, s.offices.filter((o) => o !== v));
+        else addOffice(s, v);
+      });
+      (document.getElementById("pf-jur-combo") as HTMLInputElement | null)?.focus({ preventScroll: true });
+      return;
     case "add-office": {
       const o = (el as HTMLSelectElement).value;
       return update((s) => addOffice(s, o));
@@ -2477,6 +2518,7 @@ function act(el: HTMLElement, ev: Event) {
     case "toggle-route":
       return update((s) => {
         s.officeRoutes[v] = routeFor(s, v) === "pctNationalPhase" ? "direct" : "pctNationalPhase";
+        s.open.pctRouteTipDismissed = true;
       });
     // Phases & years
     case "stages-quick":
@@ -2793,6 +2835,7 @@ function act(el: HTMLElement, ev: Event) {
     case "storage-load-latest": {
       ctx.storageConflict = false;
       ctx.whatIf = undefined;
+      ctx.activeFeeFilter = undefined;
       ctx.s = loadState();
       clearTransientPlanBanners(true);
       try {
@@ -2942,6 +2985,7 @@ function act(el: HTMLElement, ev: Event) {
       ctx.restoredBanner = undefined;
       ctx.resetSafeguardOpen = false;
       ctx.activeHeroDrawer = undefined;
+      ctx.activeFeeFilter = undefined;
       ctx.timelineScrollLeft = 0;
       ctx.timelinePanOffsetDays = 0;
       const keptParts = [
@@ -2975,6 +3019,7 @@ function act(el: HTMLElement, ev: Event) {
       ctx.restoredBanner = undefined;
       ctx.resetSafeguardOpen = false;
       ctx.activeHeroDrawer = undefined;
+      ctx.activeFeeFilter = undefined;
       ctx.timelineScrollLeft = 0;
       ctx.timelinePanOffsetDays = 0;
       ctx.notesBarFeedback = "";
@@ -3254,9 +3299,13 @@ function act(el: HTMLElement, ev: Event) {
     case "map-retry":
       return loadAtlas(getJSON, render, true);
     case "toggle-open":
-      return update((s) => {
+      update((s) => {
         s.open[v] = !s.open[v];
       }, { compute: false });
+      if (v === "pctRouteTipDismissed") {
+        sidebarEl.querySelector<HTMLElement>(".pf-route:not(:disabled)")?.focus({ preventScroll: true });
+      }
+      return;
     case "sum-tab":
       summaryDlg.tab = v === "blurb" ? "blurb" : "summary";
       summaryFeedback = "";
@@ -3749,9 +3798,13 @@ root.addEventListener("focusout", (ev) => {
   }
 });
 
+const clickPopoverSections = new WeakMap<Event, string>();
+
 root.addEventListener("click", (ev) => {
   const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-act]");
   if (!el || el.tagName === "INPUT" || el.tagName === "SELECT") return;
+  const popSection = el.closest<HTMLDetailsElement>("details.pf-pop[data-section]")?.dataset.section;
+  if (popSection) clickPopoverSections.set(ev, popSection);
   pendingPointerDownInRoot = false;
   cancelDeferredRender();
   ev.preventDefault();
@@ -3847,6 +3900,7 @@ function switchTabMode(mode: State["mode"], pushHistory = true) {
       /* ignore restricted history contexts */
     }
   }
+  ctx.activeFeeFilter = undefined;
   update(
     (s) => {
       s.mode = mode;
@@ -3901,6 +3955,7 @@ function requestReset() {
   ctx.restoredBanner = undefined;
   ctx.resetSafeguardOpen = false;
   ctx.activeHeroDrawer = undefined;
+  ctx.activeFeeFilter = undefined;
   ctx.timelineScrollLeft = 0;
   ctx.timelinePanOffsetDays = 0;
   ctx.notesBarFeedback = "";
@@ -3932,16 +3987,15 @@ function loadExamplePlan(exampleId: string, { confirmOverwrite = true, withUndo 
     captureUndoSnapshot();
   }
   const preservedLayout = ctx.s.open.settingsLayout === "full" ? "sidebar" : ctx.s.open.settingsLayout;
-  const preservedScenariosHidden = ctx.s.open.scenariosHidden;
   next.open.activeExample = exampleId;
   if (preservedLayout) next.open.settingsLayout = preservedLayout;
-  if (preservedScenariosHidden !== undefined) next.open.scenariosHidden = preservedScenariosHidden;
-  if (next.base === "pct") {
-    next.open.npeExpanded = true;
-    next.open.npeMinimized = false;
-  }
+  // Auto-recede the top scenario strip into the Examples button once a starter scenario is chosen.
+  next.open.scenariosHidden = true;
+  next.open.npeExpanded = false;
+  next.open.npeMinimized = false;
   const meta = EXAMPLE_PLANS.find((e) => e.id === exampleId);
   ctx.s = next;
+  ctx.activeFeeFilter = undefined;
   ctx.compare = { rows: [], stale: false, saved: [] };
   ctx.whatIf = undefined;
   ctx.shareError = undefined;
@@ -4064,25 +4118,135 @@ const fullscreen = createFullscreenController({
   },
 });
 
-// Filter popovers (Types, Offices, Marker) close on an outside click or Esc; Escape exits fullscreen only when nothing higher is open.
-function closePopovers(except?: Node) {
+// Unified Searchable Jurisdiction Combobox wiring (live filter + keyboard nav without full re-render on keystrokes).
+function filterJurCombo(query: string) {
+  const wrap = document.getElementById("pf-jur-combo-wrap");
+  const menu = document.getElementById("pf-jur-combo-menu");
+  if (!menu) return;
+  const q = query.trim().toLowerCase();
+  wrap?.classList.toggle("has-query", q.length > 0);
+  const presetsWrap = menu.querySelector<HTMLElement>("[data-combo-presets]");
+  if (presetsWrap) presetsWrap.hidden = q.length > 0;
+  let totalVisible = 0;
+  menu.querySelectorAll<HTMLElement>(".pf-combo-group").forEach((grp) => {
+    let visible = 0;
+    grp.querySelectorAll<HTMLElement>(".pf-combo-item").forEach((item) => {
+      const hay = item.dataset.search ?? "";
+      const show = !q || hay.includes(q);
+      item.hidden = !show;
+      if (show) visible++;
+    });
+    grp.hidden = visible === 0;
+    totalVisible += visible;
+  });
+  const emptyEl = menu.querySelector<HTMLElement>("[data-combo-empty]");
+  if (emptyEl) emptyEl.hidden = totalVisible > 0;
+}
+
+function setJurComboOpen(open: boolean) {
+  const input = document.getElementById("pf-jur-combo") as HTMLInputElement | null;
+  const menu = document.getElementById("pf-jur-combo-menu");
+  if (!menu || !input) return;
+  menu.hidden = !open;
+  input.setAttribute("aria-expanded", String(open));
+  if (open) filterJurCombo(input.value);
+}
+
+root.addEventListener("focusin", (ev) => {
+  const target = ev.target as HTMLElement | null;
+  if (target?.id === "pf-jur-combo") setJurComboOpen(true);
+});
+root.addEventListener("focusout", (ev) => {
+  const wrap = document.getElementById("pf-jur-combo-wrap");
+  const menu = document.getElementById("pf-jur-combo-menu");
+  if (!wrap || !menu || menu.hidden) return;
+  const next = (ev as FocusEvent).relatedTarget as Node | null;
+  if (next && wrap.contains(next)) return;
+  setJurComboOpen(false);
+});
+root.addEventListener("input", (ev) => {
+  const target = ev.target as HTMLInputElement | null;
+  if (target?.id === "pf-jur-combo") {
+    setJurComboOpen(true);
+    filterJurCombo(target.value);
+  }
+});
+root.addEventListener("keydown", (ev) => {
+  const target = ev.target as HTMLElement | null;
+  const wrap = document.getElementById("pf-jur-combo-wrap");
+  const menu = document.getElementById("pf-jur-combo-menu");
+  const input = document.getElementById("pf-jur-combo") as HTMLInputElement | null;
+  if (!wrap || !menu || !input || !target || !wrap.contains(target)) return;
+  if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp" && ev.key !== "Enter") return;
+  if (menu.hidden && (ev.key === "ArrowDown" || ev.key === "ArrowUp")) {
+    setJurComboOpen(true);
+  }
+  const items = [...menu.querySelectorAll<HTMLButtonElement>(".pf-combo-item")].filter((b) => !b.hidden);
+  if (!items.length) return;
+  if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    const idx = items.indexOf(target as HTMLButtonElement);
+    items[(idx + 1) % items.length]?.focus();
+  } else if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    const idx = items.indexOf(target as HTMLButtonElement);
+    if (idx <= 0) input.focus();
+    else items[idx - 1]?.focus();
+  } else if (ev.key === "Enter" && target === input && input.value.trim()) {
+    ev.preventDefault();
+    items[0]?.click();
+  }
+});
+
+// Filter popovers (Types, Offices, Marker, Token Popovers, Combobox) close on an outside click or Esc; Escape exits fullscreen only when nothing higher is open.
+function closePopovers(except?: Node, keepSection?: string) {
   root.querySelectorAll<HTMLDetailsElement>("details.pf-pop[open]").forEach((d) => {
+    if (keepSection && d.dataset.section === keepSection) return;
     if (except && d.contains(except)) return;
     d.open = false;
     if (d.dataset.section) ctx.s.open[d.dataset.section] = false;
   });
+  const comboWrap = document.getElementById("pf-jur-combo-wrap");
+  const comboMenu = document.getElementById("pf-jur-combo-menu");
+  if (comboMenu && !comboMenu.hidden && (!except || !comboWrap?.contains(except))) {
+    setJurComboOpen(false);
+  }
   const moreWrap = document.getElementById("pf-more-wrap");
   if (moreMenuEl && !moreMenuEl.hidden && (!except || !moreWrap?.contains(except))) {
     closeMoreMenu();
   }
 }
-document.addEventListener("click", (ev) => closePopovers(ev.target as Node));
+document.addEventListener("click", (ev) => closePopovers(ev.target as Node, clickPopoverSections.get(ev)));
 document.addEventListener("keydown", (ev) => {
+  if (
+    ev.key === "/" &&
+    !ev.metaKey &&
+    !ev.ctrlKey &&
+    !ev.altKey &&
+    !dialog.open &&
+    !document.querySelector("dialog[open]") &&
+    !(document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLSelectElement)
+  ) {
+    const combo = document.getElementById("pf-jur-combo") as HTMLInputElement | null;
+    if (combo && combo.offsetParent !== null) {
+      ev.preventDefault();
+      combo.focus();
+      setJurComboOpen(true);
+      return;
+    }
+  }
   if (ev.key !== "Escape" || ev.defaultPrevented) return;
   const anyOtherDialogOpen = Boolean(
     document.querySelector<HTMLDialogElement>("dialog[open]")
   );
   if (dialog.open || anyOtherDialogOpen) return;
+  const comboMenu = document.getElementById("pf-jur-combo-menu");
+  if (comboMenu && !comboMenu.hidden) {
+    setJurComboOpen(false);
+    document.getElementById("pf-jur-combo")?.focus();
+    ev.preventDefault();
+    return;
+  }
   if (moreMenuEl && !moreMenuEl.hidden) {
     closeMoreMenu();
     moreBtnEl?.focus();

@@ -218,20 +218,27 @@ function banner(ctx: Ctx): string {
       ? `<div class="pf-total-head"><div class="pf-row pf-wrap">${currSelect}${noteBadge}${customBadge}</div>${renderPartialTotal(plan)}</div>`
       : `<div class="pf-row pf-wrap pf-total-head"><div class="pf-total" data-testid="grand-total">${formatMinor(plan.grandTotalConvertedMinor, t, m)}</div>${currSelect}${noteBadge}${customBadge}</div>`;
 
-  // Cost Split Chips (right side of Layer 1)
+  // Borderless Typographic Cost-Split Columns (clickable to cross-filter breakdown below!)
   const k = plan.kindSubtotals;
+  const activeKind = ctx.activeFeeFilter?.kind;
   const splitParts: string[] = [];
   if (k) {
-    splitParts.push(`<div class="pf-split-chip"><span>Official fees</span><strong>${formatMinor(k.official, t, m)}</strong></div>`);
+    splitParts.push(
+      `<button type="button" class="pf-split-col${activeKind === "official" ? " active" : ""}" data-act="fee-filter-kind" data-v="official" aria-pressed="${activeKind === "official"}" title="Click to filter breakdown to official fees"><span>Official fees</span><strong>${formatMinor(k.official, t, m)}</strong></button>`,
+    );
     if (s.attorney || k.attorney) {
-      splitParts.push(`<div class="pf-split-chip"><span>Est. Attorney</span><strong>${formatMinor(k.attorney, t, m)}</strong></div>`);
+      splitParts.push(
+        `<button type="button" class="pf-split-col${activeKind === "attorney" ? " active" : ""}" data-act="fee-filter-kind" data-v="attorney" aria-pressed="${activeKind === "attorney"}" title="Click to filter breakdown to estimated attorney fees"><span>Est. Attorney</span><strong>${formatMinor(k.attorney, t, m)}</strong></button>`,
+      );
     }
     if (s.translation || k.translation) {
-      splitParts.push(`<div class="pf-split-chip"><span>Est. Translation</span><strong>${formatMinor(k.translation, t, m)}</strong></div>`);
+      splitParts.push(
+        `<button type="button" class="pf-split-col${activeKind === "translation" ? " active" : ""}" data-act="fee-filter-kind" data-v="translation" aria-pressed="${activeKind === "translation"}" title="Click to filter breakdown to estimated translation fees"><span>Est. Translation</span><strong>${formatMinor(k.translation, t, m)}</strong></button>`,
+      );
     }
   }
   if (!s.attorney) {
-    splitParts.push(`<button type="button" class="pf-split-chip pf-split-cta" data-act="enable-attorney">+ Add Attorney Estimates</button>`);
+    splitParts.push(`<button type="button" class="pf-split-cta-btn" data-act="enable-attorney">+ Add Attorney Estimates</button>`);
   }
 
   const paidSummary =
@@ -265,6 +272,7 @@ function banner(ctx: Ctx): string {
     layer2Content = renderSpendGateStrip(plan, paidSet, {
       hideHeading: true,
       npeHighlight: pctActive(s) || Boolean(s.open.npeExpanded),
+      activeGate: ctx.activeFeeFilter?.gate,
     });
   }
 
@@ -325,72 +333,59 @@ function banner(ctx: Ctx): string {
           ? "Official + Est. Translation"
           : "Official fees only";
 
-  const statusChips: string[] = [
-    `<span class="pf-schip pf-schip-info" data-testid="scope-callout">${esc(scopeText)}</span>`,
-  ];
-
+  // Layer 3: Single Calm Footer Line + Unified Notices Drawer (replaces 5-6 competing status pills!)
   const drawerKey = ctx.activeHeroDrawer ?? "";
-  if (unverified.length) {
-    statusChips.push(
-      `<button type="button" class="pf-schip pf-schip-warn${drawerKey === "schedules" ? " on" : ""}" data-act="hero-drawer" data-v="schedules" aria-expanded="${drawerKey === "schedules"}">${unverified.length} bundled schedule${unverified.length === 1 ? "" : "s"} &#9662;</button>`,
-    );
-  }
-  if (hasEP) {
-    const epDone = s.epMode === "up" || s.epMode === "up_plus_validation" || s.epMode === "classic";
-    const cleanEpLabel = epHeadline.replace(/^EP\s*:\s*/i, "");
-    statusChips.push(
-      `<button type="button" class="pf-schip${epDone ? " pf-schip-good" : " pf-schip-warn"}" data-act="npe-open" data-v="ep" title="Compare EPO Unitary Patent vs. Classic Validation">EP: ${esc(cleanEpLabel)} &#9662;</button>`,
-    );
-  }
-  if (uniqueRouteNotes.length) {
-    statusChips.push(
-      `<button type="button" class="pf-schip${drawerKey === "routenotes" ? " on" : ""}" data-act="hero-drawer" data-v="routenotes" aria-expanded="${drawerKey === "routenotes"}">${uniqueRouteNotes.length} route note${uniqueRouteNotes.length === 1 ? "" : "s"} &#9662;</button>`,
-    );
-  }
-  if (uniqueHolidayNotices.length) {
-    statusChips.push(
-      `<button type="button" class="pf-schip${drawerKey === "holiday" ? " on" : ""}" data-act="hero-drawer" data-v="holiday" aria-expanded="${drawerKey === "holiday"}">Holiday horizon &#9662;</button>`,
-    );
-  }
   const caveatCount =
     (plan.unpricedItems.length ? 1 : 0) +
     (grantUnset ? 1 : 0) +
     (formattedMissingInputs.length ? 1 : 0);
-  if (caveatCount > 0) {
-    const hasWarnCaveat = plan.unpricedItems.length > 0;
-    statusChips.push(
-      `<button type="button" class="pf-schip${hasWarnCaveat ? " pf-schip-warn" : ""}${drawerKey === "caveats" ? " on" : ""}" data-act="hero-drawer" data-v="caveats" aria-expanded="${drawerKey === "caveats"}">${hasWarnCaveat ? `${caveatCount} omission${caveatCount === 1 ? "" : "s"}` : "Size inputs: defaults"} &#9662;</button>`,
-    );
-  }
-  if (activeExcludedCount > 0) {
-    statusChips.push(
-      `<button type="button" class="pf-schip pf-schip-warn" data-act="recheck-all">${activeExcludedCount} unchecked · Re-check</button>`,
-    );
-  }
+  const noticeSectionCount =
+    (unverified.length ? 1 : 0) +
+    (uniqueRouteNotes.length ? 1 : 0) +
+    (uniqueHolidayNotices.length ? 1 : 0) +
+    (caveatCount > 0 ? 1 : 0);
+  const hasWarnNotice = unverified.length > 0 || plan.unpricedItems.length > 0 || uniqueRouteNotes.some((n) => WARN_NOTE_RE.test(n));
+  const noticesOpen = drawerKey === "notices" || drawerKey === "schedules" || drawerKey === "routenotes" || drawerKey === "holiday" || drawerKey === "caveats";
 
   let activeDrawerHtml = "";
-  if (drawerKey === "schedules" && unverified.length) {
-    activeDrawerHtml = `<div class="pf-hero-drawer"><strong>Unverified bundled schedules (${unverified.length}):</strong> ${esc(unverified.join(", "))}. Bundled schedules are planning estimates compiled from published official sources; confirm amounts against each office’s current schedule before paying.</div>`;
-  } else if (drawerKey === "routenotes" && uniqueRouteNotes.length) {
-    activeDrawerHtml = `<div class="pf-hero-drawer"><strong>Filing route notes</strong><ul>${uniqueRouteNotes
-      .map((n) => `<li${WARN_NOTE_RE.test(n) ? ' class="warn"' : ""}>${escUi(n)}</li>`)
-      .join("")}</ul></div>`;
-  } else if (drawerKey === "holiday" && uniqueHolidayNotices.length) {
-    activeDrawerHtml = `<div class="pf-hero-drawer"><strong>Holiday calendar horizon</strong><ul>${uniqueHolidayNotices
-      .map((n) => `<li>${escUi(n)}</li>`)
-      .join("")}</ul></div>`;
-  } else if (drawerKey === "caveats" && caveatCount > 0) {
-    const parts: string[] = [];
+  if (noticesOpen && noticeSectionCount > 0) {
+    const sections: string[] = [];
+    if (unverified.length) {
+      sections.push(`<div><strong>Unverified bundled schedules (${unverified.length}):</strong> ${esc(unverified.join(", "))}. Bundled schedules are planning estimates compiled from published official sources; confirm amounts against each office’s current schedule before paying.</div>`);
+    }
+    if (uniqueRouteNotes.length) {
+      sections.push(`<div><strong>Filing route notes (${uniqueRouteNotes.length})</strong><ul>${uniqueRouteNotes
+        .map((n) => `<li${WARN_NOTE_RE.test(n) ? ' class="warn"' : ""}>${escUi(n)}</li>`)
+        .join("")}</ul></div>`);
+    }
+    if (uniqueHolidayNotices.length) {
+      sections.push(`<div><strong>Holiday calendar horizon</strong><ul>${uniqueHolidayNotices
+        .map((n) => `<li>${escUi(n)}</li>`)
+        .join("")}</ul></div>`);
+    }
     if (plan.unpricedItems.length) {
-      parts.push(`<div class="pf-warn">Unpriced items (excluded from total): ${esc([...new Set(plan.unpricedItems.map(formatUnpricedItemTag))].join("; "))}</div>`);
+      sections.push(`<div class="pf-warn"><strong>Unpriced items (excluded from total):</strong> ${esc([...new Set(plan.unpricedItems.map(formatUnpricedItemTag))].join("; "))}</div>`);
     }
     if (grantUnset) {
-      parts.push(`<div class="pf-muted" data-testid="grant-unset-notice">Grant date is not set. US maintenance fees and EPO post-grant validation or Unitary Patent fees depend on a grant date to schedule accurately.</div>`);
+      sections.push(`<div class="pf-muted" data-testid="grant-unset-notice">Grant date is not set. US maintenance fees and EPO post-grant validation or Unitary Patent fees depend on a grant date to schedule accurately.</div>`);
     }
     if (formattedMissingInputs.length) {
-      parts.push(`<div class="pf-muted">Optional size inputs not entered (excess-size fees omitted): ${esc(formattedMissingInputs.join(", "))}. <button type="button" class="pf-linkbtn" data-act="focus-entity">Enter size inputs</button></div>`);
+      sections.push(`<div class="pf-muted">Optional size inputs not entered (excess-size fees omitted): ${esc(formattedMissingInputs.join(", "))}. <button type="button" class="pf-linkbtn" data-act="focus-entity">Enter size inputs</button></div>`);
     }
-    activeDrawerHtml = `<div class="pf-hero-drawer">${parts.join("")}</div>`;
+    activeDrawerHtml = `<div id="pf-hero-notices-drawer" class="pf-hero-drawer pf-notices-unified">${sections.join("")}</div>`;
+  }
+
+  const footerActions: string[] = [];
+  if (activeExcludedCount > 0) {
+    footerActions.push(`<button type="button" class="pf-linkbtn" data-act="recheck-all">${activeExcludedCount} unchecked · Re-check</button>`);
+  }
+  if (hasEP && s.epMode === "undecided") {
+    footerActions.push(`<button type="button" class="pf-linkbtn" data-act="npe-open" data-v="ep">Compare EP UP vs. Classic</button>`);
+  }
+  if (noticeSectionCount > 0) {
+    footerActions.push(
+      `<button type="button" class="pf-notices-btn${hasWarnNotice ? " warn" : ""}${noticesOpen ? " on" : ""}" data-act="hero-drawer" data-v="notices" aria-expanded="${noticesOpen}" aria-controls="pf-hero-notices-drawer">${hasWarnNotice ? "⚠ " : ""}${noticeSectionCount} notice${noticeSectionCount === 1 ? "" : "s"} ${noticesOpen ? "&#9652;" : "&#9662;"}</button>`,
+    );
   }
 
   const missingRenewalsCallout = missingRenewalOffices.length
@@ -413,9 +408,10 @@ function banner(ctx: Ctx): string {
     ${renderReactiveGuardrail(ctx)}
     ${missingRenewalsCallout}
     ${layer2}
-    <div class="pf-status-strip">
-      <div class="pf-status-chips">${statusChips.join("")}</div>
-      <span class="pf-status-meta">${esc(itemsIncludedLabel)}</span>
+    ${renderQuickCompareSlot(ctx)}
+    <div class="pf-hero-foot">
+      <span class="pf-status-meta"><span data-testid="scope-callout">${esc(scopeText)}</span> &middot; ${esc(itemsIncludedLabel)}${hasEP && s.epMode !== "undecided" ? ` &middot; EP: ${esc(epHeadline.replace(/^EP\s*:\s*/i, ""))}` : ""}</span>
+      <span class="pf-row pf-wrap">${footerActions.join("")}</span>
     </div>
     ${activeDrawerHtml}
   </section>`;
@@ -558,33 +554,40 @@ function renderQuickCompareSlot(ctx: Ctx): string {
     (s.stages.includes("grant") || s.stages.includes("maintenance"));
   const pct = pctActive(s);
   const lensIsCompare = s.open.feeLens === "compare";
-  // Auto-collapse Quick Compare when Full Comparison lens is open to avoid duplicate tables and demo hooks.
-  const promoted = !lensIsCompare && (s.open.npeExpanded === true || (pct && s.open.npeMinimized !== true));
+  // Calm default: stay as a crisp 1-line insight bar until user clicks to expand (or Full Comparison is open).
+  const expanded = !lensIsCompare && s.open.npeExpanded === true;
 
-  if (!promoted) {
-    return `<section class="pf-npe-slot" data-testid="npe-compare-slot">
-      <div class="pf-npe-collapsed">
-        <div>
-          <strong>Route, NPE &amp; EP Quick Compare:</strong>
-          <span class="pf-muted">${lensIsCompare ? "Showing full comparison below." : `Compare Direct vs. PCT deferral, National Phase Entry country tiers${hasEP ? ", or EPO Unitary Patent savings" : ""}.`}</span>
-        </div>
-        <span class="pf-row pf-wrap">
-          <button type="button" class="pf-btn" data-act="npe-open" data-v="route">Compare routes &amp; tiers &#9662;</button>
-          ${hasEP ? `<button type="button" class="pf-btn" data-act="npe-open" data-v="ep">Compare EP UP vs. Classic</button>` : ""}
-        </span>
-      </div>
-    </section>`;
+  if (!expanded) {
+    let summaryHtml = `<strong>Quick Compare:</strong> <span class="pf-muted">${lensIsCompare ? "Showing full comparison below." : `Compare Direct vs. PCT cash-flow deferral, NPE country tiers${hasEP ? ", or EPO Unitary Patent savings" : ""}.`}</span>`;
+    if (!lensIsCompare && ctx.routeCompare && ctx.routeCompare.length === 2) {
+      const direct = ctx.routeCompare.find((r) => r.route === "direct");
+      const pctRow = ctx.routeCompare.find((r) => r.route === "pct");
+      if (
+        direct &&
+        pctRow &&
+        direct.totalMinor !== undefined &&
+        pctRow.totalMinor !== undefined &&
+        direct.dueNowMinor !== undefined &&
+        pctRow.dueNowMinor !== undefined
+      ) {
+        const diff = pctRow.totalMinor - direct.totalMinor;
+        const deferral = direct.dueNowMinor - pctRow.dueNowMinor;
+        const t = direct.targetCurrency;
+        const m = direct.targetMinorUnitsPerMajor;
+        const diffWord = diff >= 0 ? `adds <strong>${formatMinor(diff, t, m)}</strong>` : `saves <strong>${formatMinor(Math.abs(diff), t, m)}</strong>`;
+        const defPart = deferral > 0 ? `defers <strong>${formatMinor(deferral, t, m)}</strong> from Day 1 while it ` : "";
+        summaryHtml = `<span><strong>${pct ? "PCT cash-flow takeaway:" : "Route takeaway:"}</strong> PCT ${defPart}${diffWord} over the lifecycle.</span>`;
+      }
+    }
+    return `<div class="pf-insight-bar" data-testid="npe-compare-slot">
+      ${summaryHtml}
+      ${lensIsCompare ? `<span class="pf-muted pf-small nowrap">Showing full comparison below</span>` : `<button type="button" class="pf-linkbtn nowrap" data-act="npe-open" data-v="route">Compare routes &amp; NPE tiers &#9662;</button>`}
+    </div>`;
   }
 
   let tab = String(s.open.npeTab ?? "route");
   if (tab === "ep" && !hasEP) tab = "route";
   if (tab !== "route" && tab !== "tiers" && tab !== "ep") tab = "route";
-
-  const triggerBadge = pct
-    ? "Promoted: PCT / NPE active"
-    : tab === "ep"
-      ? "Comparing EPO Post-Grant"
-      : "Comparing routes & tiers";
 
   const body =
     tab === "tiers"
@@ -593,20 +596,14 @@ function renderQuickCompareSlot(ctx: Ctx): string {
         ? renderEPCompareTable(ctx)
         : renderRouteCompareTable(ctx);
 
-  return `<section class="pf-npe-slot pf-npe-promoted" data-testid="npe-compare-slot">
+  return `<section class="pf-npe-slot pf-npe-inline-drawer" data-testid="npe-compare-slot">
     <div class="pf-npe-head">
-      <div class="pf-row pf-wrap">
-        <span class="pf-h2">Route, NPE &amp; EP Quick Compare</span>
-        <span class="pf-tag">${esc(triggerBadge)}</span>
+      <div class="pf-seg pf-seg-xs" role="tablist" aria-label="Quick compare view">
+        <button type="button" id="pf-npe-tab-route" role="tab" class="${tab === "route" ? "on" : ""}" aria-selected="${tab === "route"}" aria-controls="pf-npe-panel" tabindex="${tab === "route" ? 0 : -1}" data-act="npe-tab" data-v="route">Direct vs. PCT</button>
+        <button type="button" id="pf-npe-tab-tiers" role="tab" class="${tab === "tiers" ? "on" : ""}" aria-selected="${tab === "tiers"}" aria-controls="pf-npe-panel" tabindex="${tab === "tiers" ? 0 : -1}" data-act="npe-tab" data-v="tiers">NPE Country Tiers</button>
+        ${hasEP ? `<button type="button" id="pf-npe-tab-ep" role="tab" class="${tab === "ep" ? "on" : ""}" aria-selected="${tab === "ep"}" aria-controls="pf-npe-panel" tabindex="${tab === "ep" ? 0 : -1}" data-act="npe-tab" data-v="ep">EP Post-Grant</button>` : ""}
       </div>
-      <div class="pf-row pf-wrap">
-        <div class="pf-seg pf-seg-xs" role="tablist" aria-label="Quick compare view">
-          <button type="button" id="pf-npe-tab-route" role="tab" class="${tab === "route" ? "on" : ""}" aria-selected="${tab === "route"}" aria-controls="pf-npe-panel" tabindex="${tab === "route" ? 0 : -1}" data-act="npe-tab" data-v="route">Direct vs. PCT</button>
-          <button type="button" id="pf-npe-tab-tiers" role="tab" class="${tab === "tiers" ? "on" : ""}" aria-selected="${tab === "tiers"}" aria-controls="pf-npe-panel" tabindex="${tab === "tiers" ? 0 : -1}" data-act="npe-tab" data-v="tiers">NPE Country Tiers</button>
-          ${hasEP ? `<button type="button" id="pf-npe-tab-ep" role="tab" class="${tab === "ep" ? "on" : ""}" aria-selected="${tab === "ep"}" aria-controls="pf-npe-panel" tabindex="${tab === "ep" ? 0 : -1}" data-act="npe-tab" data-v="ep">EP Post-Grant</button>` : ""}
-        </div>
-        <button type="button" class="pf-linkbtn" data-act="npe-minimize">Minimize</button>
-      </div>
+      <button type="button" class="pf-linkbtn" data-act="npe-minimize">Collapse</button>
     </div>
     <div id="pf-npe-panel" class="pf-npe-body" role="tabpanel" aria-labelledby="pf-npe-tab-${esc(tab)}">${body}</div>
   </section>`;
@@ -616,8 +613,15 @@ function renderCostByYearContent(ctx: Ctx): string {
   const { plan, s } = ctx;
   if (!plan) return "";
   const paidSet = new Set(s.paidLines ?? []);
-  const rows = computeCostByYear(plan, paidSet);
-  if (rows.length === 0) return `<p class="pf-muted pf-small">No scheduled fee items to group by year.</p>`;
+  const effectivePlan = ctx.activeFeeFilter
+    ? { ...plan, lines: plan.lines.filter((l) => lineMatchesFeeFilter(l, ctx)) }
+    : plan;
+  const rows = computeCostByYear(effectivePlan, paidSet);
+  if (rows.length === 0) {
+    return ctx.activeFeeFilter
+      ? `<p class="pf-muted pf-small">No scheduled fee items match <strong>${esc(ctx.activeFeeFilter.label)}</strong>. <button type="button" class="pf-linkbtn" data-act="fee-filter-clear">Clear filter</button></p>`
+      : `<p class="pf-muted pf-small">No scheduled fee items to group by year.</p>`;
+  }
   const t = plan.targetCurrency;
   const m = plan.targetMinorUnitsPerMajor;
   const maxMinor = rows.reduce((mx, r) => (r.convertedMinor !== undefined && r.convertedMinor > mx ? r.convertedMinor : mx), 0);
@@ -646,10 +650,49 @@ function renderCostByYearContent(ctx: Ctx): string {
   </div>`;
 }
 
+export function lineGateKey(l: PlanLine, asOf: string): string {
+  const cutoff = (() => {
+    if (!isDate(asOf)) return undefined;
+    const d = new Date(`${asOf}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 30);
+    return d.toISOString().slice(0, 10);
+  })();
+  switch (l.stage) {
+    case "firstFiling":
+      if (!l.dueDate || !isDate(l.dueDate) || !cutoff) return "now";
+      return l.dueDate <= cutoff ? "now" : "year1";
+    case "nationalPhase":
+      return "npe30m";
+    case "examination":
+      if (l.dueDate && isDate(l.dueDate) && cutoff && l.dueDate <= cutoff) return "now";
+      return "prosecution";
+    case "grant":
+      return "grant";
+    case "maintenance":
+      return l.phase === "preGrant" ? "prosecution" : "postGrant";
+    case "postGrantRemedy":
+      return "postGrant";
+    default:
+      return l.phase === "preGrant" ? "prosecution" : "postGrant";
+  }
+}
+
+export function lineMatchesFeeFilter(l: PlanLine, ctx: Ctx): boolean {
+  const f = ctx.activeFeeFilter;
+  if (!f) return true;
+  if (f.kind && l.kind !== f.kind) return false;
+  if (f.gate) {
+    if ((ctx.s.paidLines ?? []).includes(l.id)) return false;
+    if (lineGateKey(l, ctx.plan?.asOf ?? ctx.asOf) !== f.gate) return false;
+  }
+  return true;
+}
+
 function lineRow(ctx: Ctx, l: PlanLine): string {
   const excluded = ctx.s.excluded.includes(l.id);
   const paid = (ctx.s.paidLines ?? []).includes(l.id);
   const isPastDated = Boolean(l.dueDate && l.dueDate < ctx.asOf);
+  const matchesFilter = lineMatchesFeeFilter(l, ctx);
   const kind = l.kind === "attorney" ? '<span class="pf-pill kind">Est. Attorney</span>' : l.kind === "translation" ? '<span class="pf-pill kind">Est. Translation</span>' : "";
   const src = l.sourceURL ? link(l.sourceURL, cleanUiText(l.sourceLabel ?? "Source")) : escUi(formatUICitation(l.citation));
   const holParts: string[] = [];
@@ -669,7 +712,7 @@ function lineRow(ctx: Ctx, l: PlanLine): string {
   const formulaOpen = Boolean(ctx.s.open[`formula:${l.id}`]);
   const hasRuleDetail = Boolean(l.note || l.citation || l.sourceURL || hol);
   const formulaTrigger = hasRuleDetail
-    ? `<button type="button" class="pf-formula-pill${formulaOpen ? " on" : ""}" data-act="toggle-open" data-v="formula:${esc(l.id)}" aria-expanded="${formulaOpen}" title="Inspect statutory citation and calculation notes">? Rule</button>`
+    ? `<button type="button" class="pf-linkbtn pf-line-rule-btn${formulaOpen ? " on" : ""}" data-act="toggle-open" data-v="formula:${esc(l.id)}" aria-expanded="${formulaOpen}" title="Inspect statutory citation and calculation notes">${formulaOpen ? "Hide rule" : "Rule"}</button>`
     : "";
   const formulaBox =
     formulaOpen && hasRuleDetail
@@ -677,9 +720,11 @@ function lineRow(ctx: Ctx, l: PlanLine): string {
       : "";
 
   const sameCur = l.currency === ctx.plan?.targetCurrency;
+  const lineAnchor = anchorForFeeLine(l.office, l.id);
+  const hasNotes = summarizeAnnotationsForAnchor(ctx.s.annotations, lineAnchor).total > 0;
   const noteBtn = renderNoteBadge(
     ctx.s.annotations,
-    anchorForFeeLine(l.office, l.id),
+    lineAnchor,
     `${officeLabel(l.office)} · ${cleanUiText(l.label)}`,
     "pf-note-badge-sm",
   );
@@ -687,10 +732,17 @@ function lineRow(ctx: Ctx, l: PlanLine): string {
     !excluded && (isPastDated || paid)
       ? `<label class="pf-check pf-small pf-paid-toggle"><input type="checkbox" data-act="toggle-paid" data-v="${esc(l.id)}"${paid ? " checked" : ""}/> <span>Already paid</span></label>`
       : "";
-  return `<div class="pf-line ${excluded ? "excluded" : ""}${paid ? " paid" : ""}">
+  const metaParts = [esc(STAGE_SHORT[l.stage] ?? l.stage)];
+  if (l.yearNumber) metaParts.push(`Y${esc(l.yearNumber)}`);
+  if (l.dueDate) metaParts.push(esc(prettyDate(l.dueDate)));
+  const labelHtml = hasRuleDetail
+    ? `<button type="button" class="pf-line-label-btn" data-act="toggle-open" data-v="formula:${esc(l.id)}" aria-expanded="${formulaOpen}">${escUi(l.label)}</button>`
+    : `<span class="pf-line-label">${escUi(l.label)}</span>`;
+  return `<div class="pf-line ${excluded ? "excluded" : ""}${paid ? " paid" : ""}${!matchesFilter ? " dimmed" : ""}">
     <input type="checkbox" data-act="line" data-v="${esc(l.id)}" ${excluded ? "" : "checked"} aria-label="Include ${escUi(l.label)}${l.yearNumber ? `, year ${l.yearNumber}` : ""}${l.dueDate ? `, due ${esc(l.dueDate)}` : ""} (${esc(l.office)})"/>
     <div class="pf-line-main">
-      <div class="pf-line-top"><span class="pf-line-label">${escUi(l.label)}</span>${paid ? '<span class="pf-pill grace-broad">Paid</span>' : ""}${kind}<span class="pf-pill">${esc(STAGE_SHORT[l.stage] ?? l.stage)}</span>${l.yearNumber ? `<span class="pf-pill">Y${esc(l.yearNumber)}</span>` : ""}${l.dueDate ? `<span class="pf-muted">${esc(prettyDate(l.dueDate))}</span>` : ""}${formulaTrigger}${noteBtn}${paidToggle}</div>
+      <div class="pf-line-top">${labelHtml}${paid ? '<span class="pf-pill grace-broad">Paid</span>' : ""}${kind}${hasNotes ? noteBtn : ""}<span class="pf-line-hover-acts${formulaOpen ? " always" : ""}">${formulaTrigger}${hasNotes ? "" : noteBtn}${paidToggle}</span></div>
+      <div class="pf-line-meta">${metaParts.join(" &middot; ")}</div>
       ${formulaBox}
     </div>
     <div class="pf-line-amt">${formatMinor(l.amountMinor, l.currency, l.minorUnitsPerMajor)}${!sameCur && l.convertedMinor !== undefined && ctx.plan ? `<div class="pf-muted pf-small">≈ ${formatMinor(l.convertedMinor, ctx.plan.targetCurrency, ctx.plan.targetMinorUnitsPerMajor)}</div>` : ""}</div>
@@ -707,6 +759,7 @@ function officeCardsContent(ctx: Ctx): string {
     .map((office) => {
       const t = plan.officeTotals.find((x) => x.office === office)!;
       const lines = plan.lines.filter((l) => l.office === office && (l.included || s.excluded.includes(l.id)));
+      if (ctx.activeFeeFilter && !lines.some((l) => lineMatchesFeeFilter(l, ctx))) return "";
       const includedLines = lines.filter((l) => l.included);
       const nativeByCur = new Map<string, { minor: number; mupm: number }>();
       for (const l of includedLines) {
@@ -758,6 +811,9 @@ function officeCardsContent(ctx: Ctx): string {
       </details>`;
     })
     .join("");
+  if (!cards && ctx.activeFeeFilter) {
+    return `<div class="pf-callout info pf-small">No fee items match <strong>${esc(ctx.activeFeeFilter.label)}</strong> in the current selection. <button type="button" class="pf-linkbtn" data-act="fee-filter-clear">Clear filter</button></div>`;
+  }
   return `<div class="pf-office-stack">${cards}</div>`;
 }
 
@@ -767,8 +823,13 @@ function renderLensWorkspace(ctx: Ctx): string {
   const rawLens = String(s.open.feeLens ?? "offices");
   const lens = rawLens === "years" || rawLens === "compare" || rawLens === "notes" ? rawLens : "offices";
   const officeCount = plan.officeTotals.length;
+  const mapOfficeCount = activeOffices(s).filter((o) => !o.startsWith("WO.")).length;
   const noteCount = (s.annotations ?? []).length;
-  const yearCount = computeCostByYear(plan, new Set(s.paidLines ?? [])).length;
+  const paidSet = new Set(s.paidLines ?? []);
+  const yearPlan = ctx.activeFeeFilter
+    ? { ...plan, lines: plan.lines.filter((l) => lineMatchesFeeFilter(l, ctx)) }
+    : plan;
+  const yearCount = computeCostByYear(yearPlan, paidSet).length;
 
   const active = activeOffices(s);
   const hasEP =
@@ -793,16 +854,26 @@ function renderLensWorkspace(ctx: Ctx): string {
   }
 
   const activeExcludedCount = plan.lines.filter((l) => !l.included && s.excluded.includes(l.id)).length;
+  const mapOpen = !!s.open["map:fees"];
+  const mapToggleBtn = `<button type="button" class="pf-map-pill-btn${mapOpen ? " on" : ""}" data-act="toggle-open" data-v="map:fees" aria-expanded="${mapOpen}" title="${mapOpen ? "Hide" : "Show"} interactive world map">◍ Map (${mapOfficeCount}) ${mapOpen ? "▴" : "▾"}</button>`;
   const rightTools =
     lens === "offices"
-      ? `<span class="pf-row pf-wrap">${excludedPill(ctx)}${activeExcludedCount ? `<span class="pf-pill warn">${activeExcludedCount} unchecked</span>` : ""}<button type="button" class="pf-linkbtn" data-act="expand-all">Expand All</button><button type="button" class="pf-linkbtn" data-act="collapse-all">Collapse All</button></span>`
-      : "";
+      ? `<span class="pf-row pf-wrap">${excludedPill(ctx)}${activeExcludedCount ? `<span class="pf-pill warn">${activeExcludedCount} unchecked</span>` : ""}<button type="button" class="pf-linkbtn" data-act="expand-all">Expand All</button><button type="button" class="pf-linkbtn" data-act="collapse-all">Collapse All</button>${mapToggleBtn}</span>`
+      : `<span class="pf-row pf-wrap">${mapToggleBtn}</span>`;
   const lensTitleMap: Record<string, string> = {
     offices: `Fee Breakdown by Office (${officeCount})`,
     years: `Projected Spend by Year (${yearCount})`,
     compare: "Full Scenario & Route Comparison",
     notes: `Notes & Sharing (${noteCount})`,
   };
+
+  const filterBanner =
+    ctx.activeFeeFilter && (lens === "offices" || lens === "years")
+      ? `<div class="pf-filter-banner" role="status">
+          <span>Filtered by <strong>${esc(ctx.activeFeeFilter.label)}</strong> (${lens === "years" ? "showing matching items by year" : "non-matching items dimmed below"})</span>
+          <button type="button" class="pf-linkbtn" data-act="fee-filter-clear">Clear filter &times;</button>
+        </div>`
+      : "";
 
   return `<section class="pf-lens-card" data-testid="fee-lens-workspace">
     <div class="pf-lens-tabs">
@@ -814,6 +885,8 @@ function renderLensWorkspace(ctx: Ctx): string {
       </div>
       ${rightTools}
     </div>
+    ${mapOpen ? renderMapCard(ctx, "fees", { embedded: true }) : ""}
+    ${filterBanner}
     <div class="pf-print-lens">${esc(lensTitleMap[lens] ?? "Fee Breakdown")}</div>
     <div id="pf-lens-panel" class="pf-lens-body" role="tabpanel" aria-labelledby="pf-lens-tab-${esc(lens)}">${body}</div>
   </section>`;
@@ -846,8 +919,6 @@ export function renderFees(ctx: Ctx): string {
   return [
     anomalies,
     banner(ctx),
-    renderQuickCompareSlot(ctx),
-    map,
     renderLensWorkspace(ctx),
     `<p class="pf-muted pf-small">These figures are planning estimates. Official fees are paid in each office's own currency, so converted totals depend on the exchange rates used. Check each fee against the office's current schedule before paying.</p>`,
   ].join("");

@@ -187,11 +187,11 @@ export function computeCostByYear(
     }));
 }
 
-/** Renders the non-overlapping Cost by stage (Spend-Gate) strip inside the Fee Planner banner. */
+/** Renders the connected hairline Spend-Gate bar inside the Fee Planner hero, with click-to-filter support. */
 export function renderSpendGateStrip(
   plan: PlanReport,
   paidSet?: ReadonlySet<string>,
-  opts: { hideHeading?: boolean; npeHighlight?: boolean } = {},
+  opts: { hideHeading?: boolean; npeHighlight?: boolean; activeGate?: string } = {},
 ): string {
   const effectivePlan =
     paidSet && paidSet.size > 0
@@ -203,6 +203,7 @@ export function renderSpendGateStrip(
   const breakdown = spendGateBreakdown(effectivePlan, plan.asOf);
   const active = breakdown.buckets.filter((b) => b.itemCount > 0);
   if (active.length === 0) return "";
+  const totalMinor = active.reduce((sum, b) => sum + (b.totalConvertedMinor ?? 0), 0);
   const cards = active
     .map((b) => {
       const amt =
@@ -214,21 +215,30 @@ export function renderSpendGateStrip(
             )
           : `FX needed (${b.missingFXCurrencies.join(", ")})`;
       const plainLabel = b.label.replace(/National Phase Entry/g, "National/regional entry");
+      const pct = totalMinor > 0 && b.totalConvertedMinor !== undefined
+        ? Math.max(2, Math.round((b.totalConvertedMinor / totalMinor) * 100))
+        : 0;
+      const pctText = totalMinor > 0 && b.totalConvertedMinor !== undefined ? `${Math.round((b.totalConvertedMinor / totalMinor) * 100)}%` : "";
+      const isSelected = opts.activeGate === b.gateKey;
       const isNpeGate = b.gateKey === "npe30m";
-      if (isNpeGate) {
-        return `<button type="button" class="pf-stat pf-stat-btn${opts.npeHighlight ? " pf-stat-npe-hi" : ""}" data-gate="${esc(b.gateKey)}" data-act="npe-open" data-v="tiers" title="Compare National Phase Entry country tiers &amp; Direct vs. PCT">
-          <div class="pf-stat-label">${esc(plainLabel)} (${b.itemCount})</div>
+      const cueHtml = isNpeGate
+        ? `<button type="button" class="pf-stat-cue pf-gate-npe-btn" data-act="npe-open" data-v="tiers" title="Compare National Phase Entry country tiers &amp; Direct vs. PCT">Compare NPE &rarr;</button>`
+        : `<span>${esc(pctText)}</span>`;
+      return `<div class="pf-stat pf-gate-seg${isSelected ? " active" : ""}${isNpeGate && opts.npeHighlight ? " pf-stat-npe-hi" : ""}" data-gate="${esc(b.gateKey)}">
+        <button type="button" class="pf-stat-btn pf-gate-filter-btn" data-act="fee-filter-gate" data-v="${esc(b.gateKey)}" data-label="${esc(plainLabel)}" aria-pressed="${isSelected}" title="Click to filter fee breakdown to ${esc(plainLabel)}">
+          <div class="pf-stat-label">${esc(plainLabel)}</div>
           <div class="pf-stat-val">${esc(amt)}</div>
-          <div class="pf-stat-cue">Compare NPE &rarr;</div>
-        </button>`;
-      }
-      return `<div class="pf-stat" data-gate="${esc(b.gateKey)}"><div class="pf-stat-label">${esc(plainLabel)} (${b.itemCount})</div><div class="pf-stat-val">${esc(amt)}</div></div>`;
+          <div class="pf-gate-meta"><span>${b.itemCount} item${b.itemCount === 1 ? "" : "s"}</span>${isNpeGate ? `<span>${esc(pctText)}</span>` : ""}</div>
+        </button>
+        <div class="pf-gate-foot">${cueHtml}</div>
+        ${pct > 0 ? `<span class="pf-gate-bar-track" aria-hidden="true"><span class="pf-gate-bar-fill" style="width:${pct}%"></span></span>` : ""}
+      </div>`;
     })
     .join("");
   const heading = opts.hideHeading
     ? ""
     : `<div class="pf-muted pf-small">Cost by stage${paidSet && paidSet.size > 0 ? " (remaining unpaid)" : ""}</div>`;
-  return `<div class="pf-spend-gates">${heading}<div class="pf-stats">${cards}</div></div>`;
+  return `<div class="pf-spend-gates">${heading}<div class="pf-stats pf-gate-strip" style="--gate-cols:${active.length}">${cards}</div></div>`;
 }
 
 export interface SummaryBuildContext {

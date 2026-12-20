@@ -122,8 +122,14 @@ export interface Ctx {
   restoredBanner?: { visible: boolean; summary: string };
   /** Inline non-blocking reset safeguard bar shown when resetting a plan with notes, rules, or saved bundles. */
   resetSafeguardOpen?: boolean;
-  /** Active Layer-3 hero status drawer key ("schedules" | "routenotes" | "holiday" | "missing"). */
+  /** Active Layer-3 hero status drawer key ("notices" | "schedules" | "routenotes" | "holiday" | "caveats"). */
   activeHeroDrawer?: string;
+  /** Active Hero Spend-Gate or Cost-Split cross-filter applied to the By Office breakdown. */
+  activeFeeFilter?: {
+    gate?: string;
+    kind?: "official" | "attorney" | "translation";
+    label: string;
+  };
   /** Transient bottom toast with optional 1-click Undo snapshot. */
   toast?: { message: string; canUndo?: boolean };
 }

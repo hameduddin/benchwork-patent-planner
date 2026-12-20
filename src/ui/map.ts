@@ -185,7 +185,7 @@ export function excludedPill(ctx: Ctx): string {
   return `<button type="button" class="pf-excl-pill" data-act="include-all" title="Include all ${n} excluded jurisdiction${n === 1 ? "" : "s"} back in the estimate">⊜ ${n} excluded · Include All</button>`;
 }
 
-export function renderMapCard(ctx: Ctx, mode: MapMode): string {
+export function renderMapCard(ctx: Ctx, mode: MapMode, opts: { embedded?: boolean } = {}): string {
   const key = `map:${mode}`;
   const open = !!ctx.s.open[key];
   const v = view[mode];
@@ -203,27 +203,31 @@ export function renderMapCard(ctx: Ctx, mode: MapMode): string {
         .map(([l, c]) => `<span class="pf-legend"><span class="pf-legend-sw ${c}"></span>${l}</span>`)
         .join("");
       const presets = mapRegionPresets(ctx.cat.mapCoverage);
-      body = `<div class="pf-map-presets">${presets
-        .map(
-          (p) =>
-            `<button type="button" class="pf-map-preset ${v.preset === p.id ? "on" : ""}" data-map="preset" data-v="${esc(p.id)}"${p.id === "europe" ? ' data-demo="map-zoom-europe"' : ""} title="Zoom map to ${esc(p.displayName)}">${esc(p.displayName)}</button>`,
-        )
-        .join("")}</div>
-      <div class="pf-row pf-wrap pf-map-controls">
-        <span class="pf-row"><button type="button" class="pf-btn pf-zoom" data-map="zoom-out" title="Zoom out" aria-label="Zoom out" ${v.vp.zoom <= MIN_ZOOM + 0.01 ? "disabled" : ""}>−</button>
-        <span class="pf-zoom-label" aria-live="polite">${v.vp.zoom.toFixed(1)}×</span>
-        <button type="button" class="pf-btn pf-zoom" data-map="zoom-in" title="Zoom in" aria-label="Zoom in" ${v.vp.zoom >= MAX_ZOOM - 0.01 ? "disabled" : ""}>+</button></span>
-        <span class="pf-map-sep"></span>${legend}
-        ${isDefaultWorldViewport(v.vp, ctx.cat.mapCoverage) ? "" : `<button type="button" class="pf-btn pf-right" data-map="reset" data-demo="map-zoom-reset" title="Reset pan and zoom to World view">↺ Reset View</button>`}
-      </div>
-      <div class="pf-map-canvas" data-map-mode="${mode}">
+      const isDefaultVp = isDefaultWorldViewport(v.vp, ctx.cat.mapCoverage);
+      body = `<div class="pf-map-canvas" data-map-mode="${mode}">
         <canvas aria-label="World map of patent offices. Use the office list in the sidebar for keyboard access." role="img"></canvas>
         <div class="pf-map-demo-anchor" data-demo="map-country-US" aria-hidden="true" hidden></div>
+        <div class="pf-map-hud-tl">
+          <select class="pf-hud-pill pf-hud-select" data-map="preset-select" aria-label="Zoom map to region">
+            <option value="" hidden${!v.preset ? " selected" : ""}>Custom view</option>
+            ${presets.map((p) => `<option value="${esc(p.id)}"${v.preset === p.id ? " selected" : ""}>${esc(p.displayName)}</option>`).join("")}
+          </select>
+          <button type="button" class="pf-hud-pill${v.preset === "europe" ? " on" : ""}" data-map="preset" data-v="europe" data-demo="map-zoom-europe" title="Zoom map to Europe">Europe</button>
+          ${isDefaultVp ? "" : `<button type="button" class="pf-hud-pill" data-map="reset" data-demo="map-zoom-reset" title="Reset pan and zoom to World view">↺ Reset</button>`}
+        </div>
+        <div class="pf-map-hud-tr">${legend}</div>
+        <div class="pf-map-hud-bl">
+          <button type="button" class="pf-hud-zoom" data-map="zoom-out" title="Zoom out" aria-label="Zoom out" ${v.vp.zoom <= MIN_ZOOM + 0.01 ? "disabled" : ""}>−</button>
+          <span class="pf-zoom-label" aria-live="polite">${v.vp.zoom.toFixed(1)}×</span>
+          <button type="button" class="pf-hud-zoom" data-map="zoom-in" title="Zoom in" aria-label="Zoom in" ${v.vp.zoom >= MAX_ZOOM - 0.01 ? "disabled" : ""}>+</button>
+        </div>
         <div class="pf-map-tip" hidden></div>
         <span class="pf-map-attr">Map: Natural Earth 110m</span>
-      </div>
-      <p class="pf-muted pf-small">Hover or tap a country for details · Click to add, include, or exclude · Drag to pan · Pinch to zoom</p>`;
+      </div>`;
     }
+  }
+  if (opts.embedded) {
+    return `<div class="pf-map pf-map-embedded" data-map-card="${mode}">${body}</div>`;
   }
   return `<section class="pf-map" data-map-card="${mode}">
     <div class="pf-row pf-wrap pf-map-head">
@@ -746,7 +750,26 @@ export function mountMaps(getCtx: () => Ctx, actions: MapActions) {
 
     // Toolbar buttons
     const card = wrap.closest<HTMLElement>("[data-map-card]")!;
-    card.querySelectorAll<HTMLButtonElement>("[data-map]").forEach((b) =>
+    card.querySelectorAll<HTMLSelectElement>('[data-map="preset-select"]').forEach((sel) =>
+      sel.addEventListener("change", () => {
+        const cov = mc();
+        const id = sel.value;
+        state.preset = id;
+        const pr = mapRegionPresets(cov).find((p) => p.id === id);
+        state.vp =
+          id === "world"
+            ? worldViewport(cov)
+            : id === "selected"
+              ? fitSelected(getCtx(), atlas!, size)
+              : pr
+                ? fitMapBBox(pr.bbox, size, cov)
+                : worldViewport(cov);
+        hideTip();
+        updateControls(wrap, mode, cov, afterReset);
+        redraw();
+      }),
+    );
+    card.querySelectorAll<HTMLButtonElement>("button[data-map]").forEach((b) =>
       b.addEventListener("click", (ev) => {
         ev.preventDefault();
         const a = b.dataset.map;
@@ -787,23 +810,26 @@ function updateControls(wrap: HTMLElement, mode: MapMode, mc?: MapCoverageTable,
   const card = wrap.closest<HTMLElement>("[data-map-card]")!;
   const v = view[mode];
   card.querySelectorAll<HTMLButtonElement>('[data-map="preset"]').forEach((b) => b.classList.toggle("on", b.dataset.v === v.preset));
+  const presetSel = card.querySelector<HTMLSelectElement>('[data-map="preset-select"]');
+  if (presetSel) presetSel.value = v.preset ?? "";
   const label = card.querySelector(".pf-zoom-label");
   if (label) label.textContent = `${v.vp.zoom.toFixed(1)}×`;
   const zin = card.querySelector<HTMLButtonElement>('[data-map="zoom-in"]');
   const zout = card.querySelector<HTMLButtonElement>('[data-map="zoom-out"]');
   if (zin) zin.disabled = v.vp.zoom >= MAX_ZOOM - 0.01;
   if (zout) zout.disabled = v.vp.zoom <= MIN_ZOOM + 0.01;
-  const controls = card.querySelector(".pf-map-controls")!;
+  const controls = card.querySelector(".pf-map-hud-tl, .pf-map-controls");
+  if (!controls) return;
   let reset = controls.querySelector<HTMLButtonElement>('[data-map="reset"]');
   if (isDefaultWorldViewport(v.vp, mc)) reset?.remove();
   else if (!reset) {
     reset = document.createElement("button");
     reset.type = "button";
-    reset.className = "pf-btn pf-right";
+    reset.className = controls.classList.contains("pf-map-hud-tl") ? "pf-hud-pill" : "pf-btn pf-right";
     reset.dataset.map = "reset";
     reset.dataset.demo = "map-zoom-reset";
     reset.title = "Reset pan and zoom to World view";
-    reset.textContent = "↺ Reset View";
+    reset.textContent = "↺ Reset";
     reset.addEventListener("click", () => {
       v.vp = worldViewport(mc);
       v.preset = "world";

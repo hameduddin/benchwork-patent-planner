@@ -20,7 +20,7 @@ import {
 import type { Catalog, Ctx } from "../src/ui/ctx.ts";
 import { renderDeadlines } from "../src/ui/deadlines.ts";
 import { buildExampleState, EXAMPLE_PLANS } from "../src/ui/examples.ts";
-import { renderFees } from "../src/ui/fees.ts";
+import { lineGateKey, lineMatchesFeeFilter, renderFees } from "../src/ui/fees.ts";
 import { coveredCountries, membershipSummary, resolveState } from "../src/ui/map.ts";
 import { renderSidebar } from "../src/ui/sidebar.ts";
 import { defaultSummaryDialogState, renderSummaryDialog } from "../src/ui/summary.ts";
@@ -76,8 +76,12 @@ function makeCatalog(): Catalog {
 const cat = makeCatalog();
 
 function makeCtx(s: State, asOf = "2026-06-01"): Ctx {
+  const rates: Record<string, { base: string; quote: string; rate: string; rateDate: string; source: string; kind: "manual" }> = {};
+  for (const [base, rate] of Object.entries(s.manualRates ?? {})) {
+    rates[base] = { base, quote: s.target, rate, rateDate: asOf, source: "manual", kind: "manual" };
+  }
   const epGuidance = epPathGuidanceFor(s, epMembership);
-  const p = planParams(s, asOf, {}, epMembership) as unknown as UnifiedFeePlanParams;
+  const p = planParams(s, asOf, rates, epMembership) as unknown as UnifiedFeePlanParams;
   const filingSources = filingDateSources({
     offices: p.offices,
     entityTier: p.entityTier ?? "standard",
@@ -115,7 +119,7 @@ function makeCtx(s: State, asOf = "2026-06-01"): Ctx {
     cat,
     asOf,
     fx: { fetched: {}, errors: {}, loading: false },
-    rates: {},
+    rates,
     epGuidance,
     filingSources,
   };
@@ -528,4 +532,104 @@ test("UI Wave 1: Quick Compare WAI-ARIA tabs, Full Comparison deduplication, sta
   const restored = applyPlanBundleToState(env, defaultState());
   assert.equal(restored.savedComparisons?.length, 1);
   assert.equal(restored.savedComparisons?.[0]?.name, "Bundle A (Direct)");
+});
+
+test("UI Calm Dynamic V2.5: Option A Ink Tip + Caret, Unified Combobox, Token Popovers, Cross-Filtering, Insight Bar, On-Demand Map HUD, and Unified Notices", () => {
+  const s = defaultState();
+  assert.equal(s.open["map:fees"], false, "World Map defaults collapsed on Fee Planner");
+  s.base = "pct";
+  s.offices = ["CA", "US", "EP"];
+  s.attorney = true;
+  s.translation = true;
+  s.manualRates = { USD: "1.38", EUR: "1.50", CHF: "1.55" };
+
+  // 1. Sidebar: Option A Inverted Ink Tip + Caret, Unified Combobox, Token Popovers (not inline).
+  const ctx = makeCtx(s);
+  const sideHtml = renderSidebar(ctx);
+  assert.match(sideHtml, /class="pf-route-tip pf-tip-ink"/);
+  assert.match(sideHtml, /class="pf-tip-kicker"/);
+  assert.match(sideHtml, /class="pf-tip-cta nowrap"/);
+  assert.match(sideHtml, /id="pf-jur-combo"/);
+  assert.match(sideHtml, /data-demo="preset-europe"/);
+  assert.match(sideHtml, /data-act="combo-office" data-v="JP"/);
+  assert.match(sideHtml, /data-section="popRoute"/);
+  assert.match(sideHtml, /data-section="popEP"/);
+  assert.match(sideHtml, /data-section="popDatesExtra"/);
+
+  // Full Settings mode expands route, EP, and optional dates inline without popovers.
+  s.open.settingsLayout = "full";
+  const fullSideHtml = renderSidebar(makeCtx(s));
+  assert.equal(/data-section="popRoute"/.test(fullSideHtml), false);
+  assert.equal(/data-section="popEP"/.test(fullSideHtml), false);
+  assert.equal(/data-section="popDatesExtra"/.test(fullSideHtml), false);
+  s.open.settingsLayout = "sidebar";
+
+  // 2. Fees Canvas: 1-line Insight Bar (collapsed by default), on-demand Map pill, connected Spend-Gate strip, borderless Cost-Split cols, unified Notices.
+  const feesHtml = renderFees(ctx);
+  assert.match(feesHtml, /class="pf-insight-bar"/);
+  assert.equal(/class="pf-npe-inline-drawer"/.test(feesHtml), false, "Quick Compare drawer stays collapsed until clicked");
+  assert.match(feesHtml, /class="pf-map-pill-btn"[^>]*aria-expanded="false"/);
+  assert.equal(/class="pf-map-hud-tl"/.test(feesHtml), false, "Map canvas hidden while collapsed");
+  assert.match(feesHtml, /pf-gate-strip/);
+  assert.match(feesHtml, /data-act="fee-filter-gate"/);
+  assert.match(feesHtml, /data-act="fee-filter-kind" data-v="official"/);
+  assert.match(feesHtml, /data-act="fee-filter-kind" data-v="attorney"/);
+  assert.match(feesHtml, /data-act="hero-drawer" data-v="notices"/);
+  assert.match(feesHtml, /class="pf-line-label-btn"/);
+  assert.match(feesHtml, /class="pf-line-hover-acts"/);
+
+  // Expanding World Map renders embedded map host inside the workspace lens card.
+  s.open["map:fees"] = true;
+  const mapOpenHtml = renderFees(makeCtx(s));
+  assert.match(mapOpenHtml, /class="pf-map-pill-btn on"[^>]*aria-expanded="true"/);
+  assert.match(mapOpenHtml, /class="pf-map pf-map-embedded" data-map-card="fees"/);
+  s.open["map:fees"] = false;
+
+  // 3. Interactive Spend-Gate & Cost-Split Cross-Filtering dims non-matching lines and shows clear-filter banner.
+  const sampleLine = ctx.plan!.lines.find((l) => l.included)!;
+  const gate = lineGateKey(sampleLine, ctx.asOf);
+  assert.ok(["now", "year1", "npe30m", "prosecution", "grant", "postGrant"].includes(gate));
+  assert.equal(lineMatchesFeeFilter(sampleLine, { ...ctx, activeFeeFilter: { gate, label: "Filtered Gate" } }), true);
+  assert.equal(
+    lineMatchesFeeFilter(sampleLine, { ...ctx, activeFeeFilter: { kind: "attorney", label: "Est. Attorney" } }),
+    sampleLine.kind === "attorney",
+  );
+
+  const filteredCtx: Ctx = { ...ctx, activeFeeFilter: { gate: "npe30m", label: "Month 30 NPE" } };
+  const filteredHtml = renderFees(filteredCtx);
+  assert.match(filteredHtml, /class="pf-filter-banner"/);
+  assert.match(filteredHtml, /data-act="fee-filter-clear"/);
+  assert.match(filteredHtml, /class="pf-line[^"]*dimmed"/);
+
+  // Neon High regression checks: role="combobox", gateMode="stage" persistence, By Year filtering, zero-match empty state, and popDatesExtra close.
+  assert.match(sideHtml, /id="pf-jur-combo"[^>]*role="combobox"/);
+  assert.match(sideHtml, /data-combo-empty/);
+  const migratedStage = migrateSavedState({ ...defaultState(), open: { gateMode: "stage" } });
+  assert.equal(migratedStage.open.gateMode, "stage");
+  const migratedLegacy = migrateSavedState({ ...defaultState(), open: { gateMode: "lifecycle" } });
+  assert.equal(migratedLegacy.open.gateMode, "stage");
+
+  s.open.feeLens = "years";
+  const filteredYearsHtml = renderFees({ ...makeCtx(s), activeFeeFilter: { gate: "npe30m", label: "Month 30 NPE" } });
+  assert.match(filteredYearsHtml, /showing matching items by year/);
+  s.open.feeLens = "offices";
+
+  const zeroMatchHtml = renderFees({ ...ctx, activeFeeFilter: { kind: "translation", label: "Est. Translation" } });
+  if (!zeroMatchHtml.includes("pf-office-stack")) {
+    assert.match(zeroMatchHtml, /No fee items match/);
+  }
+  s.officeFiling = { US: "2026-04-01" };
+  s.open.popDatesExtra = false;
+  const closedDatesSide = renderSidebar(makeCtx(s));
+  assert.match(closedDatesSide, /data-section="popDatesExtra">/);
+
+  // 4. Deadlines folds non-critical informational notices into compact <details class="pf-dl-notices">.
+  s.mode = "deadlines";
+  s.adjustHolidays = true;
+  const dlHtml = renderDeadlines(makeCtx(s));
+  assert.match(dlHtml, /class="pf-dl-notices"/);
+  assert.equal(/\u2014/.test(sideHtml), false);
+  assert.equal(/\u2014/.test(feesHtml), false);
+  assert.equal(/\u2014/.test(filteredHtml), false);
+  assert.equal(/\u2014/.test(dlHtml), false);
 });

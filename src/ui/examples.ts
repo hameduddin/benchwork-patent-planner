@@ -63,8 +63,9 @@ export function buildExampleState(id: string): State | null {
   const today = todayVancouver();
   const nowISO = new Date().toISOString();
   const s = defaultState();
-  s.open["map:fees"] = true;
+  s.open["map:fees"] = false;
   s.open["map:timeline"] = false;
+  s.open.npeExpanded = false;
   s.dlView = "timeline";
 
   switch (id) {

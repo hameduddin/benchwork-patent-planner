@@ -247,7 +247,7 @@ export function defaultState(): State {
       entity: false,
       attorney: false,
       fx: false,
-      "map:fees": true,
+      "map:fees": false,
       "map:timeline": false,
       notesBar: false,
       compare: false,
@@ -410,7 +410,9 @@ export function migrateSavedState(
   if (open.settingsLayout !== "sidebar" && open.settingsLayout !== "full" && open.settingsLayout !== "off") {
     open.settingsLayout = "sidebar";
   }
-  if (open.gateMode !== "timing" && open.gateMode !== "lifecycle") {
+  if (open.gateMode === "lifecycle") {
+    open.gateMode = "stage";
+  } else if (open.gateMode !== "timing" && open.gateMode !== "stage") {
     open.gateMode = "timing";
   }
   if (open.feeLens !== "offices" && open.feeLens !== "years" && open.feeLens !== "compare" && open.feeLens !== "notes") {
