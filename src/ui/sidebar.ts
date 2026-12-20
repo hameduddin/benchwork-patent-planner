@@ -692,7 +692,7 @@ function currency(ctx: Ctx, forceOpen = false): string {
   const hasManual = needed.some((c) => !!s.manualRates[c]);
   const hasMissing = needed.some((c) => !s.manualRates[c] && !fx.fetched[c]);
   const fxTag = !needed.length ? "" : hasManual ? " · manual" : hasMissing ? " · FX needed" : " · live";
-  let out = `<div class="pf-row pf-between" data-demo="fx-panel"><span class="pf-row"><span class="pf-label">Target:</span><select id="pf-side-target" class="pf-input pf-select-sm" data-act="target" aria-label="Target currency">${TARGET_CURRENCIES.map((c) => `<option${c === s.target ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>
+  let out = `<div class="pf-row pf-between" data-demo="fx-panel"><span class="pf-row"><span class="pf-label">Target:</span><select id="pf-side-target" class="pf-input pf-select-sm" data-act="target" aria-label="Target currency">${TARGET_CURRENCIES.map((c) => `<option value="${esc(c)}"${c === s.target ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>
     <button type="button" class="pf-btn" data-act="fx-lookup" ${fx.loading ? "disabled" : ""} title="Fetch live rates and replace any rates you typed where a live rate arrives">${fx.loading ? "Looking up…" : "Look Up"}</button></span>
     <button type="button" class="pf-help" data-act="toggle-open" data-v="help:fxSources" aria-expanded="${sourcesOpen}" title="Exchange rate sources" aria-label="Exchange rate sources">?</button></div>`;
   out += needed

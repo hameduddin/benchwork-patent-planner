@@ -210,7 +210,7 @@ function banner(ctx: Ctx): string {
     ? `${natActiveCount} office${natActiveCount === 1 ? "" : "s"} + RO/${s.ro.slice(3)}`
     : `${natActiveCount} office${natActiveCount === 1 ? "" : "s"}`;
 
-  const currSelect = `<select id="pf-hero-target" class="pf-input pf-select-sm pf-hero-curr" data-act="target" aria-label="Target currency">${TARGET_CURRENCIES.map((c) => `<option${c === t ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
+  const currSelect = `<select id="pf-hero-target" class="pf-input pf-select-sm pf-hero-curr" data-act="target" aria-label="Target currency">${TARGET_CURRENCIES.map((c) => `<option value="${esc(c)}"${c === s.target ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
   const noteBadge = renderNoteBadge(s.annotations, "general:plan", "General Plan");
 
   const totalBlock =

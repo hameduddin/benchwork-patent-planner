@@ -18,6 +18,13 @@ import {
   type UnifiedFeePlanParams,
 } from "../src/engine/index.ts";
 import type { Catalog, Ctx } from "../src/ui/ctx.ts";
+import {
+  buildCommandItems,
+  filterCommands,
+  isCommandPaletteShortcut,
+  shouldHandleCommandPaletteShortcut,
+  type CommandPaletteActions,
+} from "../src/ui/commandPalette.ts";
 import { renderDeadlines } from "../src/ui/deadlines.ts";
 import { buildExampleState, EXAMPLE_PLANS } from "../src/ui/examples.ts";
 import { lineGateKey, lineMatchesFeeFilter, renderFees } from "../src/ui/fees.ts";
@@ -632,4 +639,121 @@ test("UI Calm Dynamic V2.5: Option A Ink Tip + Caret, Unified Combobox, Token Po
   assert.equal(/\u2014/.test(feesHtml), false);
   assert.equal(/\u2014/.test(filteredHtml), false);
   assert.equal(/\u2014/.test(dlHtml), false);
+});
+
+test("Command Palette: builds all command categories, supports fuzzy/substring search, guards modals, and has zero em dashes", () => {
+  const s = buildExampleState("global-ip5")!;
+  s.manualRates = { EUR: "1.08", CNY: "0.14", JPY: "0.0065", KRW: "0.00072", CHF: "1.13" };
+  const ctx = makeCtx(s);
+  const log: string[] = [];
+  const actions: CommandPaletteActions = {
+    toggleOffice: (code) => log.push(`office:${code}`),
+    toggleRoute: () => log.push("route"),
+    loadScenario: (id) => log.push(`scenario:${id}`),
+    switchTab: (mode) => log.push(`tab:${mode}`),
+    switchFeeLens: (lens) => log.push(`lens:${lens}`),
+    toggleMap: () => log.push("map"),
+    setSettingsLayout: (layout) => log.push(`layout:${layout}`),
+    toggleAttorney: () => log.push("attorney"),
+    toggleTranslation: () => log.push("translation"),
+    openNpeCompare: () => log.push("npe"),
+    openSummary: () => log.push("summary"),
+    openNotes: () => log.push("notes"),
+    requestReset: () => log.push("reset"),
+  };
+
+  const items = buildCommandItems(ctx, actions);
+  // Core commands + starter scenarios + all fee offices (excluding WO.* and EP-UP)
+  const expectedOffices = cat.feeOffices.filter((o) => !o.startsWith("WO.") && o !== "EP-UP");
+  assert.equal(items.filter((i) => i.group === "Offices").length, expectedOffices.length);
+  assert.equal(items.filter((i) => i.group === "Scenarios").length, EXAMPLE_PLANS.length);
+
+  // Selected offices show Remove, unselected show Add
+  const usItem = items.find((i) => i.id === "office:US")!;
+  const auItem = items.find((i) => i.id === "office:AU")!;
+  assert.match(usItem.label, /^Remove US/);
+  assert.equal(usItem.badge, "Selected");
+  assert.match(auItem.label, /^Add AU/);
+  assert.equal(auItem.badge, "Add");
+
+  // Active PCT route offers switch to Direct
+  const routeItem = items.find((i) => i.id === "route-toggle")!;
+  assert.match(routeItem.label, /Switch filing route to Direct/);
+  routeItem.run();
+  usItem.run();
+  auItem.run();
+  items.find((i) => i.id === "lens-years")!.run();
+  items.find((i) => i.id === "toggle-map")!.run();
+  items.find((i) => i.id === "settings-off")!.run();
+  items.find((i) => i.id === "toggle-attorney")!.run();
+  items.find((i) => i.id === "toggle-translation")!.run();
+  items.find((i) => i.id === "npe-compare")!.run();
+  items.find((i) => i.id === "summary-open")!.run();
+  items.find((i) => i.id === "notes-open")!.run();
+  items.find((i) => i.id === "reset-plan")!.run();
+  assert.deepEqual(log, [
+    "route",
+    "office:US",
+    "office:AU",
+    "lens:years",
+    "map",
+    "layout:off",
+    "attorney",
+    "translation",
+    "npe",
+    "summary",
+    "notes",
+    "reset",
+  ]);
+
+  // Substring, multi-token, and fuzzy subsequence matching
+  assert.equal(filterCommands(items, "").length, items.length);
+  assert.equal(filterCommands(items, "npe")[0]?.id, "npe-compare");
+  assert.equal(filterCommands(items, "ip5")[0]?.id, "scenario:global-ip5");
+  assert.equal(filterCommands(items, "add au")[0]?.id, "office:AU");
+  assert.equal(filterCommands(items, "remove jp")[0]?.id, "office:JP");
+  assert.ok(filterCommands(items, "byy").some((i) => i.id === "lens-years"));
+  assert.ok(filterCommands(items, "deadlines").some((i) => i.id === "tab-deadlines"));
+  assert.deepEqual(filterCommands(items, "zzzz-no-match-999"), []);
+
+  // Shortcut & modal guard logic
+  assert.equal(isCommandPaletteShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false }), true);
+  assert.equal(isCommandPaletteShortcut({ key: "K", metaKey: false, ctrlKey: true, altKey: false }), true);
+  assert.equal(isCommandPaletteShortcut({ key: "k", metaKey: true, ctrlKey: true, altKey: false }), false);
+  assert.equal(isCommandPaletteShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: true }), false);
+  assert.equal(isCommandPaletteShortcut({ key: "k", metaKey: false, ctrlKey: false, altKey: false }), false);
+  assert.equal(
+    shouldHandleCommandPaletteShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, hasOtherModalOpen: false }),
+    true,
+  );
+  assert.equal(
+    shouldHandleCommandPaletteShortcut({ key: "k", metaKey: false, ctrlKey: true, altKey: false, hasOtherModalOpen: true }),
+    false,
+  );
+
+  // Zero em dashes in any command palette text or source file
+  for (const item of items) {
+    assert.equal(/\u2014|&mdash;/.test(`${item.label} ${item.detail ?? ""} ${item.badge ?? ""}`), false);
+  }
+  const cmdkSrc = readFileSync(join(here, "../src/ui/commandPalette.ts"), "utf8");
+  assert.equal(/\u2014|&mdash;/.test(cmdkSrc), false);
+});
+
+test("Hero and sidebar currency selects stay synced to state.target on Global IP5 scenario load", () => {
+  const ip5 = buildExampleState("global-ip5")!;
+  assert.equal(ip5.target, "USD");
+  ip5.manualRates = { EUR: "1.08", CNY: "0.14", JPY: "0.0065", KRW: "0.00072", CHF: "1.13" };
+  const ctx = makeCtx(ip5);
+  assert.equal(ctx.plan?.targetCurrency, "USD");
+
+  const feesHtml = renderFees(ctx);
+  const sideHtml = renderSidebar(ctx);
+  assert.match(feesHtml, /id="pf-hero-target"[^>]*data-act="target"[^>]*>.*?<option value="USD" selected>USD<\/option>/);
+  assert.equal(/id="pf-hero-target"[^>]*>.*?<option value="CAD" selected>/.test(feesHtml), false);
+  assert.match(sideHtml, /id="pf-side-target"[^>]*data-act="target"[^>]*>.*?<option value="USD" selected>USD<\/option>/);
+  assert.equal(/id="pf-side-target"[^>]*>.*?<option value="CAD" selected>/.test(sideHtml), false);
+
+  // Regression guard: snapshotUI in main.ts must skip state-bound [data-act] controls so stale DOM selects cannot overwrite state.target.
+  const mainSrc = readFileSync(join(here, "../src/ui/main.ts"), "utf8");
+  assert.match(mainSrc, /if \(el\.id === "pf-jur-combo" \|\| el\.dataset\.act\) return;/);
 });

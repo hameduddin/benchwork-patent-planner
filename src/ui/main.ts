@@ -51,6 +51,7 @@ import { addMonths, isDate, isPlausibleDate, prettyDate, todayLocal } from "./da
 import { renderDeadlines, renderGrace, visibleItems } from "./deadlines.ts";
 import { lineMatchesFeeFilter, renderFees } from "./fees.ts";
 import { buildExampleState, EXAMPLE_PLANS } from "./examples.ts";
+import { createCommandPalette } from "./commandPalette.ts";
 import { createFullscreenController } from "./fullscreen.ts";
 import { loadAtlas, mountMaps, type CountryState } from "./map.ts";
 import { applyRuleEdits, countEdits, customOffices } from "./rules.ts";
@@ -1014,6 +1015,9 @@ function render(opts: { skipSave?: boolean } = {}) {
   updateTotalAccessibilityAndMobileBar();
   syncHeroStickyObserver();
   restoreUI(keep);
+  root.querySelectorAll<HTMLSelectElement>('select[data-act="target"]').forEach((sel) => {
+    if (sel.value !== s.target) sel.value = s.target;
+  });
   statusEl.textContent = `Data as of ${prettyDate(ctx.cat.dataAsOf)} · ${ctx.cat.feeOffices.length} fee schedules · calculated for ${prettyDate(ctx.asOf)}`;
   if (!opts.skipSave && !ctx.storageConflict) {
     const prevErr = ctx.saveError;
@@ -1313,7 +1317,7 @@ function snapshotUI() {
   const inside = Boolean(a && root.contains(a));
   const values = new Map<string, string>();
   root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#pf-sidebar [id], #pf-main [id]").forEach((el) => {
-    if (el.id === "pf-jur-combo") return;
+    if (el.id === "pf-jur-combo" || el.dataset.act) return;
     if ("value" in el && (el.tagName === "INPUT" || el.tagName === "SELECT")) values.set(el.id, el.value);
   });
   const isSelectableText =
@@ -4088,6 +4092,103 @@ document.getElementById("pf-notes-open")?.addEventListener("click", () => {
   annDlg.error = "";
   if (ctx.cat) renderAnnotationsModal();
 });
+const commandPalette = createCommandPalette({
+  getCtx: () => ctx,
+  onBeforeOpen: () => closePopovers(),
+  actions: {
+    toggleOffice: (code) =>
+      update((s) => {
+        if (s.offices.includes(code)) setOffices(s, s.offices.filter((o) => o !== code));
+        else addOffice(s, code);
+      }),
+    toggleRoute: () =>
+      update((s) => {
+        const nextBase = pctActive(s) ? "direct" : "pct";
+        s.base = nextBase;
+        if (nextBase === "pct") {
+          s.open.npeMinimized = false;
+          if (liveTotalEl) liveTotalEl.textContent = "PCT route enabled.";
+        }
+        syncLinkedDates(s);
+      }),
+    loadScenario: (id) => loadExamplePlan(id, { confirmOverwrite: false, withUndo: true }),
+    switchTab: (mode) => switchTabMode(mode, true),
+    switchFeeLens: (lens) => {
+      if (ctx.s.mode !== "fees") switchTabMode("fees", true);
+      ctx.s.open.feeLens = lens;
+      if (lens === "compare") {
+        ctx.s.open.compare = true;
+        runCompare();
+      } else if (!(ctx.s.open.npeTab === "tiers" && ctx.s.open.npeExpanded === true)) {
+        ctx.s.open.compare = false;
+      }
+      render();
+      if (lens === "compare") {
+        const needed = neededCurrencies(ctx).filter((c) => !ctx.s.manualRates[c]);
+        if (needed.some((c) => !ctx.fx.fetched[c] && !ctx.fx.errors[c])) void lookUpFX();
+      }
+    },
+    toggleMap: () =>
+      update(
+        (s) => {
+          const key = s.mode === "deadlines" ? "map:timeline" : "map:fees";
+          s.open[key] = !s.open[key];
+        },
+        { compute: false },
+      ),
+    setSettingsLayout: (layout) => {
+      ctx.s.open.settingsLayout = layout;
+      render();
+      syncViewportMeasurements();
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => syncViewportMeasurements());
+      }
+    },
+    toggleAttorney: () =>
+      update((s) => {
+        s.attorney = !s.attorney;
+      }),
+    toggleTranslation: () =>
+      update((s) => {
+        s.translation = !s.translation;
+      }),
+    openNpeCompare: () => {
+      if (ctx.s.mode !== "fees") switchTabMode("fees", true);
+      ctx.s.open.npeExpanded = true;
+      ctx.s.open.npeMinimized = false;
+      ctx.s.open.npeTab = "route";
+      if (ctx.s.open.feeLens === "compare") ctx.s.open.feeLens = "offices";
+      if (ctx.s.open.settingsLayout === "full") ctx.s.open.settingsLayout = "sidebar";
+      render();
+      if (liveTotalEl) liveTotalEl.textContent = "Quick Compare opened.";
+    },
+    openSummary: () => {
+      summaryFeedback = "";
+      if (ctx.cat) renderSummaryModal();
+    },
+    openNotes: () => {
+      annDlg.viewMode = "all";
+      annDlg.editingId = undefined;
+      annDlg.feedback = "";
+      annDlg.error = "";
+      if (ctx.cat) renderAnnotationsModal();
+    },
+    requestReset: () => requestReset(),
+  },
+});
+if (moreMenuEl && !document.getElementById("pf-cmdk-open")) {
+  const cmdkBtn = document.createElement("button");
+  cmdkBtn.type = "button";
+  cmdkBtn.className = "pf-more-item";
+  cmdkBtn.id = "pf-cmdk-open";
+  cmdkBtn.setAttribute("role", "menuitem");
+  cmdkBtn.innerHTML = '<span>Command palette</span><span class="pf-more-meta">&#8984;K</span>';
+  cmdkBtn.addEventListener("click", () => {
+    closeMoreMenu();
+    commandPalette.open(moreBtnEl);
+  });
+  moreMenuEl.prepend(cmdkBtn);
+}
 // Fullscreen mode (modeled on Drivewell Benchwork): native Fullscreen API with CSS viewport-fill fallback.
 function syncViewportMeasurements() {
   const wrap = mainEl.querySelector<HTMLElement>(".pf-tl-canvas-wrap");

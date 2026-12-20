@@ -66,7 +66,7 @@
   border: 1px solid var(--input-border, var(--border)); background: var(--surface); color: var(--text);
   border-radius: 5px; padding: 0.25rem 0.4rem; font: inherit; font-size: 12.5px; min-width: 0; width: 100%;
 }
-.pf-app :focus-visible, .pf-dialog :focus-visible, .pf-modal-dialog :focus-visible, .pf-disclaimer :focus-visible, .pf-issues-bar :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pf-app :focus-visible, .pf-dialog :focus-visible, .pf-cmdk-dialog :focus-visible, .pf-modal-dialog :focus-visible, .pf-disclaimer :focus-visible, .pf-issues-bar :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pf-select-sm { width: auto; }
 .pf-num { width: 6.5rem; }
 .pf-field { display: flex; flex-direction: column; gap: 0.15rem; font-size: 12px; color: var(--text-muted); }
@@ -525,7 +525,7 @@
 .pf-fs-btn[aria-pressed="true"] .pf-fs-icon-expand { display: none; }
 .pf-fs-btn[aria-pressed="true"] .pf-fs-icon-compress { display: block; }
 @media (prefers-reduced-motion: reduce) {
-  .pf-app *, .pf-dialog *, .pf-modal-dialog * { transition: none !important; animation: none !important; }
+  .pf-app *, .pf-dialog *, .pf-cmdk-dialog *, .pf-modal-dialog * { transition: none !important; animation: none !important; }
 }
 
 html.pf-fullscreen,
@@ -2499,8 +2499,182 @@ button.pf-schip.on {
 }
 
 @media print {
-  .pf-tip-ink, .pf-jur-combo, .pf-map-pill-btn, .pf-filter-banner, .pf-line-hover-acts, .pf-notices-btn, .pf-gate-npe-btn { display: none !important; }
+  .pf-tip-ink, .pf-jur-combo, .pf-map-pill-btn, .pf-filter-banner, .pf-line-hover-acts, .pf-notices-btn, .pf-gate-npe-btn, .pf-cmdk-dialog { display: none !important; }
   .pf-app .pf-gate-filter-btn { display: flex !important; }
+}
+
+/* Command Palette (Cmd+K / Ctrl+K) */
+.pf-cmdk-dialog {
+  z-index: 1100;
+  margin: 12vh auto auto;
+  width: min(560px, calc(100vw - 24px));
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 13px;
+  box-shadow: 0 22px 54px rgb(15 23 42 / 0.2), 0 4px 14px rgb(15 23 42 / 0.08);
+  overflow: hidden;
+}
+.pf-cmdk-dialog:not([open]) { display: none; }
+.pf-cmdk-dialog::backdrop {
+  background: rgb(15 23 42 / 0.34);
+  backdrop-filter: blur(2px);
+}
+[data-theme="dark"] .pf-cmdk-dialog {
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55), 0 4px 16px rgb(0 0 0 / 0.35);
+}
+[data-theme="dark"] .pf-cmdk-dialog::backdrop {
+  background: rgb(0 0 0 / 0.58);
+}
+.pf-cmdk-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.pf-cmdk-icon {
+  flex: none;
+  color: var(--text-muted);
+}
+.pf-cmdk-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  padding: 0.2rem 0.35rem;
+}
+.pf-cmdk-input::placeholder { color: var(--text-muted); }
+.pf-cmdk-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pf-cmdk-close {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1;
+  min-height: 24px;
+  padding: 0 0.45rem;
+  cursor: pointer;
+}
+.pf-cmdk-close:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.pf-cmdk-list {
+  max-height: min(380px, 56vh);
+  overflow-y: auto;
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pf-cmdk-group {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding: 0.45rem 0.55rem 0.2rem;
+}
+.pf-cmdk-group:first-child { padding-top: 0.2rem; }
+.pf-cmdk-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  cursor: pointer;
+}
+.pf-cmdk-item.is-active {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.pf-cmdk-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.pf-cmdk-label {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-cmdk-detail {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-cmdk-badge {
+  flex: none;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 1.5;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+.pf-cmdk-badge.on {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.pf-cmdk-empty {
+  margin: 0;
+  padding: 1.4rem 0.75rem;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+.pf-cmdk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.pf-cmdk-foot kbd {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  padding: 0.05rem 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
 }
 
 
