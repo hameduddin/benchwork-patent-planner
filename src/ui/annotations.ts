@@ -1,4 +1,4 @@
-// Role-neutral Annotations drawer/popover/bar, contextual note badges,
+// Phase C3 UI: Role-neutral Annotations drawer/popover/bar, contextual note badges,
 // 3-way `.ptnotes.json` / `.ptplan.json` merge preview & conflict resolution,
 // offline Review Packet `.html` export, and web-only `#plan=` share link.
 // Role-neutral vocabulary ONLY (zero legal-role assumptions).
@@ -40,7 +40,7 @@ export interface AnnotationsDialogState {
   viewMode?: "all" | "anchor";
   /** Annotation currently being edited inline. */
   editingId?: string;
-  /** Preserved unsaved draft fields when modal closes, filters change, or anchor fails validation. */
+  /** Preserved unsaved draft fields when modal closes, filters change, or anchor fails validation (N20). */
   draftAnchor?: string;
   draftBody?: string;
   draftAuthor?: string;
@@ -214,37 +214,41 @@ export function renderAnnotationsBar(
       ? "0 notes"
       : `${all.length} note${all.length === 1 ? "" : "s"} (${sharedCount} shared${privateCount > 0 ? `, ${privateCount} private` : ""})`;
   const open = Boolean(s.open.notesBar) || Boolean(feedback);
-  return `<details class="pf-notes-bar" data-section="notesBar" data-testid="annotations-bar" aria-label="Review notes and plan sharing"${open ? " open" : ""}>
-    <summary class="pf-notes-bar-summary">
-      <span class="pf-row pf-wrap">
-        <span class="pf-tri" aria-hidden="true">▸</span>
-        <strong class="pf-small">Notes &amp; Sharing</strong>
-        <span class="pf-pill${all.length > 0 ? " pf-pill-accent" : ""}" data-testid="annotations-count-pill">${esc(countDetail)}</span>
-      </span>
-      <span class="pf-row pf-wrap">
+  return `<div class="pf-notes-bar-wrap" data-testid="annotations-bar-wrap">
+    <div class="pf-notes-bar-top">
+      <details class="pf-notes-bar" data-section="notesBar" data-testid="annotations-bar" aria-label="Review notes and plan sharing"${open ? " open" : ""}>
+        <summary class="pf-notes-bar-summary">
+          <span class="pf-row pf-wrap">
+            <span class="pf-tri" aria-hidden="true">▸</span>
+            <strong class="pf-small">Notes &amp; Sharing</strong>
+            <span class="pf-pill${all.length > 0 ? " pf-pill-accent" : ""}" data-testid="annotations-count-pill">${esc(countDetail)}</span>
+          </span>
+        </summary>
+        <div class="pf-row pf-between pf-wrap pf-gap pf-notes-bar-body">
+          <span class="pf-row pf-wrap">
+            <button type="button" class="pf-btn" data-act="ann-open-all">Manage Notes</button>
+            <label class="pf-check pf-small" title="Leave out private notes from exports and share links">
+              <input type="checkbox" data-act="ann-sharesafe-bar"${shareSafe ? " checked" : ""}/>
+              Leave out private notes
+            </label>
+          </span>
+          <span class="pf-row pf-wrap">
+            <button type="button" class="pf-btn" data-act="ann-export-plan-bar" title="Download .ptplan.json">Save plan</button>
+            <button type="button" class="pf-btn" data-act="ann-export-notes-bar" title="Download .ptnotes.json">Save notes</button>
+            <button type="button" class="pf-btn" data-act="ann-export-packet-bar">Review Packet (.html)</button>
+            <label class="pf-btn" title="Import a saved plan or notes file with 3-way merge preview">Import…
+              <input type="file" accept=".json,.ptplan.json,.ptnotes.json" data-act="ann-import-file" class="pf-visually-hidden" aria-label="Import plan or notes JSON"/>
+            </label>
+          </span>
+        </div>
+        ${feedback ? `<div class="pf-good pf-small" role="status">${esc(feedback)}</div>` : ""}
+      </details>
+      <span class="pf-notes-bar-actions">
         <button type="button" class="pf-btn on" data-act="ann-popover" data-anchor="general:plan" data-label="General Plan">+ Plan Note</button>
         <button type="button" class="pf-btn" data-act="ann-share-url-bar">Copy share link</button>
       </span>
-    </summary>
-    <div class="pf-row pf-between pf-wrap pf-gap pf-notes-bar-body">
-      <span class="pf-row pf-wrap">
-        <button type="button" class="pf-btn" data-act="ann-open-all">Manage Notes</button>
-        <label class="pf-check pf-small" title="Leave out private notes from exports and share links">
-          <input type="checkbox" data-act="ann-sharesafe-bar"${shareSafe ? " checked" : ""}/>
-          Leave out private notes
-        </label>
-      </span>
-      <span class="pf-row pf-wrap">
-        <button type="button" class="pf-btn" data-act="ann-export-plan-bar" title="Download .ptplan.json">Save plan</button>
-        <button type="button" class="pf-btn" data-act="ann-export-notes-bar" title="Download .ptnotes.json">Save notes</button>
-        <button type="button" class="pf-btn" data-act="ann-export-packet-bar">Review Packet (.html)</button>
-        <label class="pf-btn" title="Import a saved plan or notes file with 3-way merge preview">Import…
-          <input type="file" accept=".json,.ptplan.json,.ptnotes.json" data-act="ann-import-file" class="pf-visually-hidden" aria-label="Import plan or notes JSON"/>
-        </label>
-      </span>
     </div>
-    ${feedback ? `<div class="pf-good pf-small" role="status">${esc(feedback)}</div>` : ""}
-  </details>`;
+  </div>`;
 }
 
 function renderMergePreviewPanel(dlg: AnnotationsDialogState): string {

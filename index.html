@@ -28,35 +28,58 @@
 
   <div id="pf-app" class="pf-app" data-src="/data/" aria-busy="true">
     <div id="pf-live-total" class="pf-visually-hidden" aria-live="polite" aria-atomic="true"></div>
-    <div id="pf-mobile-bar" class="pf-mobile-bar" aria-label="Quick estimate summary"></div>
+    <div id="pf-mobile-bar" class="pf-mobile-bar" role="region" aria-label="Quick estimate summary"></div>
     <div class="pf-toolbar">
       <div class="pf-seg" role="group" aria-label="Mode">
         <button type="button" data-mode="fees" class="on" aria-pressed="true">Fee Planner</button>
-        <button type="button" data-mode="deadlines" aria-pressed="false">Project Deadlines</button>
+        <button type="button" data-mode="deadlines" data-demo="tab-deadlines" aria-pressed="false">Project Deadlines</button>
       </div>
       <span class="pf-right pf-row pf-wrap">
-        <button type="button" class="pf-btn pf-notes-toolbar-btn" id="pf-notes-open">Notes &amp; Annotations</button>
-        <button type="button" class="pf-btn" id="pf-summary-open">Summary &amp; email</button>
-        <button type="button" class="pf-btn" id="pf-rules">Fee data: bundled</button>
-        <select class="pf-input pf-select-sm" id="pf-export" aria-label="Export">
-          <option value="">Export…</option>
-          <option value="csv">CSV</option>
-          <option value="json">JSON</option>
-          <option value="md">Markdown</option>
-          <option value="ics">Calendar (.ics)</option>
-          <option value="ptplan">Save plan (.ptplan.json)</option>
-          <option value="ptnotes">Save notes (.ptnotes.json)</option>
-          <option value="packet">Review Packet (.html)</option>
-          <option value="print">Print / PDF</option>
-        </select>
-        <button type="button" class="pf-btn" id="pf-reset">Reset</button>
-        <button type="button" class="pf-btn pf-fs-btn" id="pf-fullscreen" data-act="fullscreen-toggle" data-testid="pf-fullscreen-btn" aria-label="Expand to full screen" aria-pressed="false" title="Expand to full screen"><svg class="pf-fs-icon-expand" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"></path></svg><svg class="pf-fs-icon-compress" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M10 2.5V6h3.5M10 13.5V10h3.5M6 13.5V10H2.5"></path></svg><span class="pf-fs-label">Full screen</span></button>
+        <button type="button" class="pf-btn pf-btn-ghost" id="pf-examples-reveal" data-act="scenarios-toggle" data-v="show" aria-expanded="false" aria-controls="pf-scenarios-slot" hidden>Examples &#9662;</button>
+        <div class="pf-seg pf-settings-seg" role="group" aria-label="Settings display mode" data-demo="settings-layout">
+          <span class="pf-seg-prefix" aria-hidden="true">Settings</span>
+          <button type="button" class="on" data-act="settings-layout" data-v="sidebar" aria-pressed="true" title="Show settings in side column">Sidebar</button>
+          <button type="button" data-act="settings-layout" data-v="full" aria-pressed="false" title="Expand settings full screen">Full</button>
+          <button type="button" data-act="settings-layout" data-v="off" aria-pressed="false" title="Hide settings for full-width results">Off</button>
+        </div>
+        <button type="button" class="pf-btn on" id="pf-summary-open" data-demo="btn-summary-email">Summary &amp; email</button>
+        <button type="button" class="pf-btn pf-notes-toolbar-btn" id="pf-notes-open" data-demo="notes-open">Notes</button>
+        <div class="pf-more-wrap" id="pf-more-wrap">
+          <button type="button" class="pf-btn" id="pf-more-btn" data-act="more-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="pf-more-menu">More &#9662;</button>
+          <div class="pf-more-menu" id="pf-more-menu" role="menu" aria-label="More actions" hidden>
+            <button type="button" class="pf-more-item" id="pf-rules" role="menuitem"><span>Fee data</span><span class="pf-more-meta" id="pf-rules-meta">bundled</span></button>
+            <button type="button" class="pf-more-item" data-act="more-share-link" role="menuitem"><span>Copy share link</span><span class="pf-more-meta">#plan=</span></button>
+            <button type="button" class="pf-more-item" data-act="more-import" role="menuitem"><span>Import plan / notes…</span><span class="pf-more-meta">.ptplan</span></button>
+            <div class="pf-more-sep" role="separator"></div>
+            <div role="group" aria-labelledby="pf-more-export-label">
+              <div class="pf-more-group" id="pf-more-export-label">Export</div>
+              <button type="button" class="pf-more-item" data-act="more-export" data-v="csv" role="menuitem"><span>CSV</span><span class="pf-more-meta">.csv</span></button>
+              <button type="button" class="pf-more-item" data-act="more-export" data-v="md" role="menuitem"><span>Markdown</span><span class="pf-more-meta">.md</span></button>
+              <button type="button" class="pf-more-item" data-act="more-export" data-v="ics" role="menuitem"><span>Calendar (.ics)</span><span class="pf-more-meta">.ics</span></button>
+              <button type="button" class="pf-more-item" data-act="more-export" data-v="ptplan" role="menuitem"><span>Save plan</span><span class="pf-more-meta">.ptplan.json</span></button>
+              <button type="button" class="pf-more-item" data-act="more-export" data-v="ptnotes" role="menuitem"><span>Save notes</span><span class="pf-more-meta">.ptnotes.json</span></button>
+              <button type="button" class="pf-more-item" data-act="more-export" data-v="packet" role="menuitem"><span>Review Packet</span><span class="pf-more-meta">.html</span></button>
+              <button type="button" class="pf-more-item" data-act="more-export" data-v="json" role="menuitem"><span>JSON</span><span class="pf-more-meta">.json</span></button>
+              <button type="button" class="pf-more-item" data-act="more-export" data-v="print" role="menuitem"><span>Print / PDF</span><span class="pf-more-meta">Print</span></button>
+            </div>
+            <div class="pf-more-sep" role="separator"></div>
+            <button type="button" class="pf-more-item pf-more-danger" id="pf-reset" role="menuitem"><span>Reset plan…</span><span class="pf-more-meta">note-safe</span></button>
+          </div>
+        </div>
+        <button type="button" class="pf-btn pf-fs-btn" id="pf-fullscreen" data-act="fullscreen-toggle" data-demo="btn-fullscreen" data-testid="pf-fullscreen-btn" aria-label="Expand to full screen" aria-pressed="false" title="Expand to full screen"><svg class="pf-fs-icon-expand" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"></path></svg><svg class="pf-fs-icon-compress" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M10 2.5V6h3.5M10 13.5V10h3.5M6 13.5V10H2.5"></path></svg><span class="pf-fs-label">Full screen</span></button>
       </span>
     </div>
-    <div class="pf-layout">
+    <input type="file" id="pf-global-import-file" accept=".ptplan.json,.ptnotes.json,.json" hidden />
+    <div id="pf-restore-slot"></div>
+    <div id="pf-scenarios-slot"></div>
+    <div class="pf-layout" id="pf-layout">
       <aside id="pf-sidebar" class="pf-sidebar" aria-label="Settings"></aside>
-      <main id="pf-main" class="pf-main" aria-label="Results"><p class="pf-empty">Loading fee schedules…</p></main>
+      <div class="pf-main-col">
+        <div id="pf-sticky-bar" class="pf-sticky-bar" role="region" aria-label="Sticky estimate bar" hidden></div>
+        <main id="pf-main" class="pf-main" aria-label="Results"><p class="pf-empty">Loading fee schedules…</p></main>
+      </div>
     </div>
+    <div id="pf-toast-wrap" class="pf-toast-wrap"></div>
     <p id="pf-status" class="pf-muted pf-small pf-status" aria-live="polite"></p>
   </div>
 

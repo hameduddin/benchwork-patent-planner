@@ -1,4 +1,7 @@
 // Declarative fee-rules evaluation and filing-route helpers.
+// Port of PTFees Impl/FeeRuleEvaluatorImpl.swift and the parts of Impl/FilingRouteAdjusterImpl.swift the service
+// path uses (normalizeISA, woISAVariables, closed/non-PCT office sets, deadlineRouteNotes). The legacy hard-coded
+// per-office `adjustLines` is not ported: the service always supplies the fee-rules table, which replaces it.
 
 import { FeeTrigger } from "./feeEngine.ts";
 import type {
@@ -122,7 +125,7 @@ export interface WOISAResolution {
 /**
  * Resolves `isaUS`, `isaEP`, `isaCA` flags for a PCT Receiving Office (`WO.*`) schedule.
  * Never silently misprices an unbundled ISA as another authority, and never silently charges
- * `ISA/EP` at `WO.IB` when no ISA was selected.
+ * `ISA/EP` at `WO.IB` when no ISA was selected (H8).
  */
 export function woISAResolution(office: string, pctISA: string | undefined): WOISAResolution {
   const isa = normalizeISA(pctISA);
@@ -449,7 +452,7 @@ export function evaluateOfficeRules(
   return { lines: adjusted, addedLines, notes };
 }
 
-/** Lifecycle stage of a fee item from `classify_stage` rules (with a default fallback). */
+/** Lifecycle stage of a fee item from `classify_stage` rules (with the Swift fallback). */
 export function classifyStage(
   office: string,
   itemID: string,

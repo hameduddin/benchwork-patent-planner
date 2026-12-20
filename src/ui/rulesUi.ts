@@ -52,7 +52,7 @@ function cancelDeferredDialogRender() {
 /**
  * Defers dialog DOM replacement into a macrotask (`setTimeout`) so in-flight pointer clicks
  * (e.g. clicking "Done" right after typing an amount) and keyboard Tab focus traversal finish
- * before `body.innerHTML` is replaced.
+ * before `body.innerHTML` is replaced (H3).
  */
 function scheduleDialogRender(delayMs = pendingDialogPointerDown ? 1000 : 0) {
   cancelDeferredDialogRender();
@@ -421,7 +421,7 @@ function onChange(e: Event) {
       host.update((s) => {
         const map = ui.tab === "fees" ? s.rules.fees : s.rules.renewals;
         setAmount(map, office, item.id, el.dataset.e!, value, bundled);
-        // Scope multi-row fee edits to the active effectiveFrom row so future tariff rows stay intact.
+        // T10: Scope multi-row fee edits to the active effectiveFrom row so future tariff rows stay intact.
         if (matchedRow?.effectiveFrom) {
           const dKey = ui.tab === "fees" ? "feeRowDates" : "renewalRowDates";
           if (map[office]?.[item.id]) {

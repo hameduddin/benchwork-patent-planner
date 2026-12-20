@@ -1,4 +1,5 @@
-// Page state for the fees & deadlines planner, persisted in browser localStorage only.
+// Page state for the fees & deadlines tool, with the desktop app's defaults
+// (patent-toolbox app/FeesPlannerModel*.swift), saved in this browser only.
 
 import {
   ATTORNEY_CURRENCIES,
@@ -39,7 +40,7 @@ const MAX_LOCAL_PAGES = 100_000;
 const MAX_LOCAL_WORDS = 10_000_000;
 const MAX_MARKER_TITLE_BYTES = 256;
 
-/** Truncates a UTF-8 string cleanly at code-point boundaries so its byte length stays <= `maxBytes`. */
+/** Truncates a UTF-8 string cleanly at code-point boundaries so its byte length stays <= `maxBytes` (T3/T5). */
 export function truncateUtf8Bytes(text: string, maxBytes: number): string {
   if (utf8ByteLength(text) <= maxBytes) return text;
   let bytes = 0;
@@ -181,7 +182,7 @@ export interface State {
   dlView: DeadlineView;
   /** UI state: open panels (true/false) plus a few view strings (timeline span, filters). */
   open: Record<string, boolean | string>;
-  /** Portable plan identifier, optional DateSpecs, and role-neutral review annotations. */
+  /** Phase C3 portable plan identifier, optional DateSpecs, and role-neutral review annotations. */
   planId?: string;
   dateSpecs?: Partial<Record<ProjectDateKey, DateSpec>>;
   annotations?: PlanAnnotation[];
@@ -237,8 +238,27 @@ export function defaultState(): State {
     rules: emptyRuleEdits(),
     dlTypes: DEADLINE_TYPES.map((t) => t.id),
     dlHiddenOffices: [],
-    dlView: "list",
-    open: { jur: true, phases: true, dates: true, years: true, entity: true, attorney: false, fx: true, "map:fees": false, "map:timeline": false, notesBar: false, compare: false },
+    dlView: "timeline",
+    open: {
+      jur: true,
+      phases: false,
+      dates: true,
+      years: false,
+      entity: false,
+      attorney: false,
+      fx: false,
+      "map:fees": true,
+      "map:timeline": false,
+      notesBar: false,
+      compare: false,
+      settingsLayout: "sidebar",
+      gateMode: "timing",
+      feeLens: "offices",
+      npeTab: "route",
+      npeExpanded: false,
+      scenariosHidden: false,
+      v2DensityMigrated: true,
+    },
     planId: "plan_default",
     annotations: [],
     deletedIds: [],
@@ -286,7 +306,7 @@ export function hydrateDateSpecsFromFields(s: State): Partial<Record<ProjectDate
   };
 }
 
-/** Backwards-compatible migration for parsed `localStorage` JSON objects without data loss. */
+/** Backwards-compatible migration for parsed `localStorage` JSON objects without data loss (N18, T4, T5). */
 export function migrateSavedState(
   saved: Record<string, unknown>,
   base: State = defaultState(),
@@ -365,13 +385,40 @@ export function migrateSavedState(
       });
     });
   }
-  const open = {
-    ...base.open,
-    ...(saved.open && typeof saved.open === "object" && !Array.isArray(saved.open)
+  const rawOpen =
+    saved.open && typeof saved.open === "object" && !Array.isArray(saved.open)
       ? (saved.open as Record<string, boolean | string>)
-      : {}),
+      : {};
+  const open: Record<string, boolean | string> = {
+    ...base.open,
+    ...rawOpen,
   };
   for (const k of ["dlTypes", "dlOffices", "marker"]) delete open[k];
+  // Clear transient Grace view on reload and apply one-time V2 Focused density defaults for V1 saved states.
+  open.grace = false;
+  if (rawOpen.v2DensityMigrated !== true) {
+    open.jur = true;
+    open.dates = true;
+    open.phases = false;
+    open.years = false;
+    open.entity = false;
+    open.attorney = false;
+    open.fx = false;
+    open["map:timeline"] = false;
+    open.v2DensityMigrated = true;
+  }
+  if (open.settingsLayout !== "sidebar" && open.settingsLayout !== "full" && open.settingsLayout !== "off") {
+    open.settingsLayout = "sidebar";
+  }
+  if (open.gateMode !== "timing" && open.gateMode !== "lifecycle") {
+    open.gateMode = "timing";
+  }
+  if (open.feeLens !== "offices" && open.feeLens !== "years" && open.feeLens !== "compare" && open.feeLens !== "notes") {
+    open.feeLens = "offices";
+  }
+  if (open.npeTab !== "route" && open.npeTab !== "tiers" && open.npeTab !== "ep") {
+    open.npeTab = "route";
+  }
   const rawAnnotations = Array.isArray(saved.annotations) ? (saved.annotations as PlanAnnotation[]) : [];
   const annotations = rawAnnotations.filter(
     (a) =>
@@ -403,10 +450,10 @@ export function migrateSavedState(
       : Math.min(base.independent, safeClaims);
   const validStages = new Set<string>(STAGES.map((x) => x.key));
   const stages = Array.isArray(saved.stages)
-    ? (saved.stages.filter((x): x is Stage => typeof x === "string" && validStages.has(x)) as Stage[])
+    ? [...new Set(saved.stages.filter((x): x is Stage => typeof x === "string" && validStages.has(x)))]
     : base.stages;
   const years = Array.isArray(saved.years)
-    ? saved.years.filter((y): y is number => typeof y === "number" && Number.isInteger(y) && y >= 1 && y <= 20)
+    ? [...new Set(saved.years.filter((y): y is number => typeof y === "number" && Number.isInteger(y) && y >= 1 && y <= 20))]
     : base.years;
   const discObj = saved.disclosure && typeof saved.disclosure === "object" ? (saved.disclosure as Record<string, unknown>) : undefined;
   let discVal = base.disclosure.value;
@@ -542,6 +589,37 @@ export interface LoadStateResult {
   state: State;
   corruptRaw?: string;
   sanitizedNotice?: string;
+  /** True when a non-default saved plan was silently restored from localStorage on reload. */
+  restoredNonDefault?: boolean;
+}
+
+/** Returns true when `s` differs meaningfully from default inputs/rules/annotations without triggering midnight rollover false positives. */
+export function isMeaningfullyCustomized(s: State, base: State = defaultState()): boolean {
+  if ((s.annotations?.length ?? 0) > 0 || s.notes.length > 0 || (s.savedComparisons?.length ?? 0) > 0) return true;
+  if (countEdits(s.rules) > 0) return true;
+  if (Object.keys(s.manualRates).length > 0) return true;
+  if (Object.keys(s.attorneyOverrides).length > 0 || Object.keys(s.translationOverrides).length > 0) return true;
+  if (Object.keys(s.entityOverrides).length > 0 || Object.keys(s.officeRoutes).length > 0) return true;
+  if (Object.keys(s.officeFiling).length > 0 || Object.keys(s.officePriority).length > 0) return true;
+  if (s.excluded.length > 0 || (s.paidLines?.length ?? 0) > 0 || s.muted.length > 0) return true;
+  if (s.offices.join(",") !== base.offices.join(",")) return true;
+  if (s.epStates.join(",") !== base.epStates.join(",")) return true;
+  if (s.stages.join(",") !== base.stages.join(",")) return true;
+  if (s.years.join(",") !== base.years.join(",")) return true;
+  if (s.base !== base.base || s.ro !== base.ro || s.isa !== base.isa || s.entity !== base.entity || s.epMode !== base.epMode) return true;
+  if (s.target !== base.target || s.attorney !== base.attorney || s.translation !== base.translation) return true;
+  if (s.claims !== base.claims || s.independent !== base.independent) return true;
+  if (s.pages.trim() !== base.pages.trim() || s.sheets.trim() !== base.sheets.trim()) return true;
+  if (s.words.trim() !== base.words.trim() || s.claimsWords.trim() !== base.claimsWords.trim()) return true;
+  if (s.adjustHolidays !== base.adjustHolidays || s.searchRequested !== base.searchRequested || s.syncPriority !== base.syncPriority) return true;
+  if (s.directFiling.on !== base.directFiling.on) return true;
+  if (s.pctFiling.on !== base.pctFiling.on || (s.pctFiling.on && s.pctFiling.value !== s.directFiling.value)) return true;
+  if (s.priority.on !== base.priority.on || (s.priority.on && isDate(s.directFiling.value) && s.priority.value !== addMonths(s.directFiling.value, -12))) return true;
+  if (s.grant.on !== base.grant.on || (s.grant.on && isDate(s.directFiling.value) && s.grant.value !== addMonths(s.directFiling.value, 36))) return true;
+  if (s.disclosure.on !== base.disclosure.on || (s.disclosure.on && (s.disclosure.kind !== base.disclosure.kind || s.disclosure.value !== s.directFiling.value))) return true;
+  if (s.publication.on !== base.publication.on || (s.publication.on && isDate(s.directFiling.value) && s.publication.value !== addMonths(s.directFiling.value, 18))) return true;
+  if (s.open?.datesCustomized === true) return true;
+  return false;
 }
 
 export function loadStateWithStatus(): LoadStateResult {
@@ -573,6 +651,7 @@ export function loadStateWithStatus(): LoadStateResult {
     return {
       state,
       sanitizedNotice: reasons.length > 0 ? `Adjusted legacy saved settings: ${reasons.join("; ")}.` : undefined,
+      restoredNonDefault: isMeaningfullyCustomized(state, base),
     };
   } catch {
     return { state: base };
@@ -682,7 +761,13 @@ export function stateToPlanBundle(
         colorKey: /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : "#6366f1",
         note: includePrivate ? n.note : "",
       })),
-    customScenarios: [],
+    customScenarios: (s.savedComparisons ?? []).map((b, i) => ({
+      id: `saved_${i + 1}`,
+      name: b.name,
+      offices: [...b.offices],
+      epStates: b.epStates && b.epStates.length > 0 ? [...b.epStates] : undefined,
+      isCustom: true,
+    })),
     annotations,
     deletedIds: [...(s.deletedIds ?? [])],
   };
@@ -788,7 +873,7 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
   next.paidLines = [...(bundle.paidLineIDs ?? [])];
   next.target = inp.targetCurrency || "CAD";
   next.manualRates = bundle.manualRates ? { ...bundle.manualRates } : {};
-  // Replace custom fee rules with the loaded plan's rules (or bundled defaults if none) so old custom edits never leak onto a clean shared plan.
+  // T2: Replace custom fee rules with the loaded plan's rules (or bundled defaults if none) so old custom edits never leak onto a clean shared plan.
   next.rules = bundle.customRules
     ? { ...emptyRuleEdits(), ...structuredClone(bundle.customRules) }
     : emptyRuleEdits();
@@ -832,7 +917,26 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
       : hydrateDateSpecsFromFields(next);
   next.annotations = [...(bundle.annotations ?? [])];
   next.deletedIds = [...(bundle.deletedIds ?? [])];
-  next.savedComparisons = current.savedComparisons ? [...current.savedComparisons] : [];
+  next.savedComparisons =
+    Array.isArray(bundle.customScenarios) && bundle.customScenarios.length > 0
+      ? bundle.customScenarios
+          .filter((cs) => cs && typeof cs.name === "string" && Array.isArray(cs.offices))
+          .map((cs) => ({
+            name: cs.name,
+            offices: [...cs.offices],
+            base: next.base,
+            ro: next.ro,
+            isa: next.isa,
+            entity: next.entity,
+            epMode: next.epMode,
+            epStates: Array.isArray(cs.epStates) && cs.epStates.length > 0 ? [...cs.epStates] : [...next.epStates],
+            officeRoutes: { ...next.officeRoutes },
+            attorney: next.attorney,
+            translation: next.translation,
+          }))
+      : current.savedComparisons
+        ? [...current.savedComparisons]
+        : [];
   reconcileEPStatesWithOffices(next);
   return next;
 }
@@ -1211,7 +1315,7 @@ export function planParams(
   const st = overrides.epMode ? { ...s, epMode: overrides.epMode } : s;
   const offices = overrides.offices ?? activeOffices(s);
   const guidance = epPathGuidanceFor(st, epMembership, offices, asOf);
-  // Choosing no maintenance years (`s.years = []`) omits renewal/maintenance fees without removing filing fees.
+  // N27: Choosing no maintenance years (`s.years = []`) omits renewal/maintenance fees without removing filing fees.
   const stages = s.years.length === 0 ? s.stages.filter((k) => k !== "maintenance") : s.stages;
   const phases = [...new Set(stages.map((k) => STAGES.find((x) => x.key === k)!.phase))];
   const pages = positiveInt(s.pages);

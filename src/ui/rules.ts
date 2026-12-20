@@ -15,9 +15,9 @@ export interface RuleEdits {
   grace: Record<string, number>;
   /** deadline rule id -> enabled flag and/or term offsets (by term index) */
   deadlines: Record<string, { enabled?: boolean; terms?: Record<number, { months: number; days: number }> }>;
-  /** Optional effective-date scope for fee edits: office -> item id -> effectiveFrom. */
+  /** Optional effective-date scope for fee edits: office -> item id -> effectiveFrom (T10). */
   feeRowDates?: Record<string, Record<string, string>>;
-  /** Optional effective-date scope for renewal edits: office -> stage id -> effectiveFrom. */
+  /** Optional effective-date scope for renewal edits: office -> stage id -> effectiveFrom (T10). */
   renewalRowDates?: Record<string, Record<string, string>>;
 }
 

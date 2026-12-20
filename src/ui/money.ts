@@ -97,7 +97,7 @@ const MAX_FEE_MINOR = 1_000_000_000_000n;
 const RATE_MIN_DEN = 1_000_000n; // >= 0.000001
 const RATE_MAX_NUM = 1_000_000n; // <= 1,000,000
 
-/** Parses a user-typed decimal ("2500", "0.28", "1,52", "1,385.5") into minor units; null when invalid or out of bounds. */
+/** Parses a user-typed decimal ("2500", "0.28", "1,52", "1,385.5") into minor units; null when invalid or out of bounds (T6). */
 export function parseToMinor(text: string, minorUnitsPerMajor: number): number | null {
   const mode = minorUnitsPerMajor > 100 ? "rate" : "money";
   const clean = normalizeDecimalInput(text, mode);
@@ -111,7 +111,7 @@ export function parseToMinor(text: string, minorUnitsPerMajor: number): number |
   return value > limit ? null : Number(value);
 }
 
-/** A positive decimal rate typed by the user ("1.385", "1,52"), normalised as text ("1.385", "1.52"); null when invalid, >9 decimals, or out of sane range. */
+/** A positive decimal rate typed by the user ("1.385", "1,52"), normalised as text ("1.385", "1.52"); null when invalid, >9 decimals, or out of sane range (T6). */
 export function parseRate(text: string): string | null {
   const clean = normalizeDecimalInput(text, "rate");
   if (!clean) return null;

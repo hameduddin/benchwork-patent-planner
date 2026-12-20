@@ -1,4 +1,5 @@
-// Exact integer FX conversion using BigInt fractions (half-up rounding, away from zero for negatives).
+// Exact integer FX conversion. Port of PTFees Interface/FX.swift + Impl/FXImpl.swift (BigInt in place of the
+// 128-bit / arbitrary-width limb arithmetic; same rounding: half up, away from zero for negatives).
 
 import { isDate } from "./dates.ts";
 import { FeeError } from "./errors.ts";

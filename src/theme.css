@@ -13,6 +13,7 @@
   --warn-text: #9a3412;
   --error-text: #b91c1c;
   --good-text: #15803d;
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: light;
 }

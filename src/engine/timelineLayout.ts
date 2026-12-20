@@ -1,5 +1,7 @@
 // Platform-agnostic pure civil-date timeline layout engine, track palette, ruler tick builders,
-// and concise chip/hover formatters.
+// and concise chip/hover formatters (Phase B3).
+// Port of PTService ProjectTimelinePalette.swift, ProjectTimelineLayout.swift,
+// ProjectTimelineLayoutImpl.swift, and ProjectTimelineRulerFormatterImpl.swift.
 
 import { addMonths, civilFromEpochDays, epochDays, formatDate, parseDate } from "./dates.ts";
 

@@ -1,4 +1,5 @@
-// RFC 5545 iCalendar (`.ics`) exporter for patent project deadlines.
+// RFC 5545 iCalendar (`.ics`) exporter for patent project deadlines (Phase A3).
+// Port of PTService ICSCalendarExporter.swift & ICSCalendarExporterImpl.swift.
 // Pure deterministic: CRLF endings, UTF-8-safe 75-octet folding, SHA-256 UIDs, explicit DTSTAMP.
 
 import { addDays, isDate, parseDate } from "./dates.ts";
@@ -204,7 +205,7 @@ export function renderICS(
   for (const m of filtered) {
     const endISO = addDays(m.date, 1);
     if (endISO === undefined) continue;
-    // Exclude mutable `m.date` from UID hash so re-importing updated .ics files updates moved deadlines in place.
+    // Exclude mutable `m.date` from UID hash so re-importing updated .ics files updates moved deadlines in place (T15).
     const hashInput = `${m.office}|${m.id}|${m.categoryKey}|${m.title}`;
     const hex16 = sha256Hex(hashInput).slice(0, 16);
     const baseUID = `${hex16}@patent-plan.local`;

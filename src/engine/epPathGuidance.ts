@@ -1,5 +1,5 @@
 // Pure EPO Post-Grant Path guidance evaluator, mode reconciliation, display wording, and side-by-side route
-// cost comparison.
+// cost comparison. Port of PTService Interface/EPPathGuidance.swift and Impl/EPPathGuidanceImpl.swift.
 
 import { addMonths, isDate } from "./dates.ts";
 import { noUnitaryPatentNote } from "./epCountryRoutes.ts";

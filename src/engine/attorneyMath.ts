@@ -1,5 +1,5 @@
 // Pure-integer currency math, per-word translation rate parsing/formatting, canonical fallback defaults,
-// and CLI override parsers.
+// and CLI override parsers matching Swift PTFees AttorneyFeeMath & PTCLI FeesPlanningParityHelpers.
 // Zero floats, zero I/O.
 
 import { minorUnitsPerMajor as fxMinorUnitsPerMajor } from "./fx.ts";
@@ -14,7 +14,7 @@ import type {
 /** Standard currency choices presented in attorney/translation override pickers. */
 export const ATTORNEY_CURRENCIES: readonly string[] = ["USD", "CAD", "EUR", "GBP", "CHF", "AUD", "JPY"] as const;
 
-/** Exact 9 zero-decimal ISO-4217 currencies where `1 minor unit = 1 major unit`. */
+/** Exact 9 zero-decimal ISO-4217 currencies where `1 minor unit = 1 major unit` (Swift AttorneyFeeMath.zeroDecimalCurrencies). */
 export const ZERO_DECIMAL_CURRENCIES: ReadonlySet<string> = new Set([
   "CLP",
   "COP",
@@ -191,7 +191,7 @@ function splitCSV(raw: string): string[] {
 
 /**
  * Parses repeatable `--attorney-override US:filing=4500,exam=2500:USD` into `Record<string, AttorneyFeeOverride>`.
- * Throws an Error on invalid input.
+ * Throws an Error with exact Swift `FeesPlanningParityHelpers.parseAttorneyOverrides` messages on invalid input.
  */
 export function parseAttorneyOverrides(
   rawItems: string[],
@@ -264,7 +264,7 @@ export function parseAttorneyOverrides(
 
 /**
  * Parses repeatable `--translation-rate JP=0.28:USD` (or `JP=0.28`) into `Record<string, TranslationRateOverride>`.
- * Throws an Error on invalid input.
+ * Throws an Error with exact Swift `FeesPlanningParityHelpers.parseTranslationRateOverrides` messages on invalid input.
  */
 export function parseTranslationRateOverrides(
   rawItems: string[],

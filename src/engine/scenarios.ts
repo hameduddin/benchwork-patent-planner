@@ -1,5 +1,6 @@
 // Multi-bundle NPE scenario comparison, EP preset reconciliation, and CSV / Markdown export.
-// Strictly preserves pure UP (`additionalClassicStates: []`) vs UP+validation.
+// Port of PTService Interface/FeesPlanningExtras.swift & Impl/FeesPlanningExtrasImpl.swift.
+// Strictly preserves pure UP (`additionalClassicStates: []`) vs UP+validation (Swift fix `2548758`).
 
 import { evaluateEPPathGuidance } from "./epPathGuidance.ts";
 import { InvalidParamsError } from "./errors.ts";
@@ -92,7 +93,7 @@ export function compareScenarios(options: CompareScenariosOptions): FeesScenario
     } else if ("unitaryPatent" in baseEPPath) {
       const existingAdditional = baseEPPath.unitaryPatent.additionalClassicStates;
       if (existingAdditional.length === 0) {
-        // Pure UP: never inject defaultEPStates into additionalClassicStates.
+        // Pure UP: never inject defaultEPStates into additionalClassicStates (Swift fix 2548758).
         epGrantPath = { unitaryPatent: { additionalClassicStates: [] } };
       } else {
         const baseAdditional = bundle.epStates ?? existingAdditional;
@@ -160,7 +161,7 @@ function fmtRowMinor(minor: number | undefined, row: FeesScenarioComparisonRow):
   return formatFeeMoney(minor, row.targetCurrency, row.targetMinorUnitsPerMajor);
 }
 
-/** Formats scenario comparison rows as CSV. */
+/** Formats scenario comparison rows as CSV matching Swift `DocumentExport.scenarioComparison(..., format: .csv)`. */
 export function formatScenarioComparisonCSV(
   rows: readonly FeesScenarioComparisonRow[],
   options: ScenarioExportOptions,
@@ -191,7 +192,7 @@ export function formatScenarioComparisonCSV(
   return lines.join("\n") + "\n";
 }
 
-/** Formats scenario comparison rows as Markdown. */
+/** Formats scenario comparison rows as Markdown matching Swift `DocumentExport.scenarioComparison(..., format: .markdown)`. */
 export function formatScenarioComparisonMarkdown(
   rows: readonly FeesScenarioComparisonRow[],
   options: ScenarioExportOptions,

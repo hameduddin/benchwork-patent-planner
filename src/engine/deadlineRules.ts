@@ -1,4 +1,4 @@
-// Declarative deadline-rules evaluation.
+// Declarative deadline-rules evaluation. Port of PTFees Impl/DeadlineRuleEvaluatorImpl.swift.
 
 import { addDays, addMonths, daysBetween, maxStr, minStr, monthEnd, startOfNextMonth } from "./dates.ts";
 import { defaultStageForCategory, legacyPhase, lifecycleStages, milestoneCategories } from "./entity.ts";
@@ -350,7 +350,7 @@ export function evaluateDeadlineRules(
       }
 
       // Backward grace-period look-back dates (e.g. filing - 12m) are historical reference cutoffs,
-      // never actionable overdue deadlines.
+      // never actionable overdue deadlines (H12 / M1).
       const isBackwardLookback = category === "gracePeriod" && effectiveDate < evaluated.anchorDate;
       const isPastDue = !isBackwardLookback && effectiveDate < ctx.asOf;
 

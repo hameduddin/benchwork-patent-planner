@@ -104,20 +104,28 @@ export interface Ctx {
   shareError?: string;
   /** Set when another browser tab updates `localStorage` so we warn instead of silently overwriting. */
   storageConflict?: boolean;
-  /** Raw corrupt `localStorage` JSON backed up during boot so the user can download/recover notes. */
+  /** Raw corrupt `localStorage` JSON backed up during boot so the user can download/recover notes (N17). */
   storageRecoveryRaw?: string;
-  /** Visible error banner when `localStorage.setItem` fails due to quota or blocked storage. */
+  /** Visible error banner when `localStorage.setItem` fails due to quota or blocked storage (N19). */
   saveError?: string;
-  /** Non-fatal office data files that failed to load during startup. */
+  /** Non-fatal office data files that failed to load during startup (N21). */
   dataLoadWarnings?: string[];
-  /** Custom marker ID currently loaded into the inline marker form for editing. */
+  /** Custom marker ID currently loaded into the inline marker form for editing (N30). */
   editingMarkerId?: string;
   /** Inline feedback notices for sidebar inputs (e.g. claims cap or independent adjustment). */
   inputNotices?: Record<string, string>;
-  /** Non-destructive notice shown if an external session expires mid-session. */
+  /** Non-destructive notice shown if the signed access pass expires mid-session (T26). */
   sessionExpired?: boolean;
-  /** Notice shown when legacy localStorage fields were sanitized/clamped on load. */
+  /** Notice shown when legacy localStorage fields were sanitized/clamped on load (T5). */
   storageSanitizedNotice?: string;
+  /** Non-blocking banner shown on refresh when customized localStorage state was silently restored. */
+  restoredBanner?: { visible: boolean; summary: string };
+  /** Inline non-blocking reset safeguard bar shown when resetting a plan with notes, rules, or saved bundles. */
+  resetSafeguardOpen?: boolean;
+  /** Active Layer-3 hero status drawer key ("schedules" | "routenotes" | "holiday" | "missing"). */
+  activeHeroDrawer?: string;
+  /** Transient bottom toast with optional 1-click Undo snapshot. */
+  toast?: { message: string; canUndo?: boolean };
 }
 
 export function officeName(cat: Catalog, code: string): string {

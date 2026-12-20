@@ -1,4 +1,5 @@
-// Public API of the fee & deadline engine. See src/engine/README.md for an overview.
+// Public API of the TypeScript port of the patent-toolbox fee & deadline engine.
+// See README.md for the Swift ↔ TypeScript file map.
 
 import { attorneyEstimateFor } from "./attorney.ts";
 import { setAttorneyFallbackDefaults } from "./attorneyMath.ts";
@@ -453,8 +454,8 @@ export { attorneyEstimateFor, builtinAttorneyDefault } from "./attorney.ts";
 export { todayLocal, addMonths, daysBetween, isDate } from "./dates.ts";
 
 /**
- * Loads the bundled JSON schedules and tables. `getJSON` resolves paths relative to the data
- * folder (e.g. `(p) => fetch(`/data/${p}`).then((r) => r.json())`).
+ * Loads the bundled data exported by tools/export-web-data. `getJSON` resolves paths relative to the data
+ * folder (e.g. `(p) => fetch(`/tools/patent-planner/data/${p}`).then((r) => r.json())`).
  */
 export async function loadEngineData(getJSON: (path: string) => Promise<unknown>): Promise<EngineData> {
   const offices = (await getJSON("offices.json")) as { fees: string[]; renewals: string[] };
@@ -566,7 +567,7 @@ export function receivingOffices(data: EngineData): string[] {
 
 /**
  * ISAs competent for an international application filed with `receivingOffice` (a two-letter RO code such as
- * "CA" or "IB", or a "WO.CA" schedule id). For RO/IB, returns the union of the
+ * "CA" or "IB", or a "WO.CA" schedule id). Port of SearchAuthoritiesImpl.competent: for RO/IB the union of the
  * applicant States' rows; throws when the RO is unknown or RO/IB is given no applicant State.
  */
 export function competentISAs(

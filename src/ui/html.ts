@@ -7,6 +7,17 @@ export function esc(v: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
+/** Presentation-layer sanitizer ensuring engine prose renders without em dashes while preserving engine/CLI parity. */
+export function cleanUiText(v: unknown): string {
+  return String(v ?? "")
+    .replace(/:\s*\u2014\s*/g, ": ")
+    .replace(/\s*\u2014\s*/g, ": ");
+}
+
+export function escUi(v: unknown): string {
+  return esc(cleanUiText(v));
+}
+
 /** A safe external link (https only). */
 export function link(url: string | undefined | null, label: string, cls = "pf-link"): string {
   if (!url || !/^https:\/\//.test(url)) return esc(label);

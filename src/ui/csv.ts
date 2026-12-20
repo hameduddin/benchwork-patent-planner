@@ -74,7 +74,7 @@ function parseCSVWithLines(text: string): ParsedCSVRow[] {
         cell += ch;
       }
     } else if (ch === '"' && cell.trim() === "") {
-      // Allow leading whitespace before a quoted CSV cell (e.g. `, "US"`).
+      // T20: Allow leading whitespace before a quoted CSV cell (e.g. `, "US"`).
       cell = "";
       quoted = true;
     } else if (ch === delim) {
@@ -198,7 +198,7 @@ export function planImport(text: string, ic: ImportContext): ImportPlan {
       const cur = cell(r, "currency").toUpperCase();
       if (!data.feeSchedules[o]) return plan.skipped.push({ line: line(i), reason: `${o || "(blank)"} isn't a bundled office` });
       if (!/^[A-Z]{3}$/.test(cur) || minorUnitsPerMajor(cur) === undefined) return plan.skipped.push({ line: line(i), reason: `${o}: unknown currency "${cur}"` });
-      // Reject conflicting currencies for the same office within one CSV instead of silently mislabeling amounts.
+      // T13: Reject conflicting currencies for the same office within one CSV instead of silently mislabeling amounts.
       if (updates[o] && updates[o].currency !== cur) {
         return plan.skipped.push({
           line: line(i),

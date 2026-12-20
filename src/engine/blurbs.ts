@@ -1,5 +1,7 @@
 // Role-neutral email blurb generator (5 templates × 3 lengths) and deterministic invariant token
-// extractor / verifier. 100% deterministic, zero floats, role-neutral vocabulary only.
+// extractor / verifier (Phase A3). Port of PTService EmailBlurb.swift, EmailBlurbImpl.swift,
+// and BlurbInvariantCheckerImpl.swift.
+// 100% deterministic, zero-LLM, zero floats, role-neutral vocabulary only.
 
 import { isDate } from "./dates.ts";
 import { minorUnitsPerMajor } from "./fx.ts";
@@ -26,7 +28,7 @@ import {
 import type { EPRouteOptionEstimate, FeePlannerReport, ProjectDeadlinesReport } from "./types.ts";
 
 // ---------------------------------------------------------------------------------------------------------------
-// Types
+// Types (EmailBlurb.swift)
 
 export type BlurbTemplate =
   | "budget-overview"
@@ -140,7 +142,7 @@ export function parseBlurbLength(raw: string): BlurbLength | undefined {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Deterministic Invariant Checker
+// Deterministic Invariant Checker (BlurbInvariantCheckerImpl.swift)
 
 const BASE_OFFICE_CODES = new Set<string>([
   "AE", "AP", "AR", "AT", "AU", "BE", "BG", "BR", "CA", "CH", "CL", "CN", "CO", "CZ", "DE",
@@ -453,7 +455,7 @@ export function verifyBlurbInvariants(
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Email Blurb Builder
+// Email Blurb Builder (EmailBlurbImpl.swift)
 
 function compareMilestones(a: MilestoneItem, b: MilestoneItem): number {
   if (a.date !== b.date) return a.date < b.date ? -1 : 1;
@@ -592,7 +594,7 @@ function buildUpcomingDeadlinesSection(
 function buildOpenItemsSection(items: SummaryOpenItem[], strippedPrivateCount: number): SummarySection {
   const lines: string[] = [];
   if (items.length === 0) lines.push("No open items.");
-  // Privacy: never disclose stripped private note count in Share-Safe rendered emails.
+  // Privacy (Round 2 §1): never disclose stripped private note count in Share-Safe rendered emails.
   void strippedPrivateCount;
   const bullets = items.map((item) => {
     const authorPart = item.author !== undefined ? ` (${item.author})` : "";

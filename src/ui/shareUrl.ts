@@ -1,5 +1,5 @@
 // Benchwork-only browser URL-fragment sharing (`#plan=v1.<base64url(deflate-raw(json))>`).
-// Strictly browser-local `location.hash` — NEVER sent to any server.
+// Strictly browser-local `location.hash`, NEVER sent to any server.
 // Enforces: Share-Safe `.private` stripping before encoding, ~6 KB (`6,144` char) auto-fallback
 // to `.ptplan.json` download, 2 MB streaming decompressed zip-bomb guard, and `decodePlanBundle` validation.
 
@@ -9,8 +9,7 @@ import {
   encodePlanBundle,
   type PlanBundleEnvelope,
 } from "../engine/index.ts";
-import { defaultState, type State } from "./state.ts";
-import { countEdits } from "./rules.ts";
+import { defaultState, isMeaningfullyCustomized, type State } from "./state.ts";
 
 export const SHARE_URL_PREFIX = "#plan=v1.";
 export const SHARE_URL_MAX_CHARS = 6_144;
@@ -171,36 +170,5 @@ export async function decodePlanFromFragment(
 
 /** Returns true when current browser state has ANY customized settings, dates, rules, FX rates, markers, or annotations beyond defaults. */
 export function hasNonEmptyBrowserState(s: State): boolean {
-  const d = defaultState();
-  if ((s.annotations?.length ?? 0) > 0) return true;
-  if (s.notes.length > 0) return true;
-  if (countEdits(s.rules) > 0) return true;
-  if (Object.keys(s.manualRates).length > 0) return true;
-  if (Object.keys(s.attorneyOverrides).length > 0) return true;
-  if (Object.keys(s.translationOverrides).length > 0) return true;
-  if (Object.keys(s.entityOverrides).length > 0) return true;
-  if (Object.keys(s.officeRoutes).length > 0) return true;
-  if (Object.keys(s.officeFiling).length > 0) return true;
-  if (Object.keys(s.officePriority).length > 0) return true;
-  if (s.excluded.length > 0) return true;
-  if ((s.paidLines?.length ?? 0) > 0) return true;
-  if (s.muted.length > 0) return true;
-  if ((s.savedComparisons?.length ?? 0) > 0) return true;
-  if (s.offices.join(",") !== d.offices.join(",")) return true;
-  if (s.epStates.join(",") !== d.epStates.join(",")) return true;
-  if (s.stages.join(",") !== d.stages.join(",")) return true;
-  if (s.years.join(",") !== d.years.join(",")) return true;
-  if (s.base !== d.base || s.ro !== d.ro || s.isa !== d.isa || s.entity !== d.entity || s.epMode !== d.epMode) return true;
-  if (s.target !== d.target || s.attorney !== d.attorney || s.translation !== d.translation) return true;
-  if (s.claims !== d.claims || s.independent !== d.independent) return true;
-  if (s.pages.trim() !== d.pages.trim() || s.sheets.trim() !== d.sheets.trim()) return true;
-  if (s.words.trim() !== d.words.trim() || s.claimsWords.trim() !== d.claimsWords.trim()) return true;
-  if (s.adjustHolidays !== d.adjustHolidays || s.searchRequested !== d.searchRequested || s.syncPriority !== d.syncPriority) return true;
-  if (s.directFiling.on !== d.directFiling.on || s.directFiling.value !== d.directFiling.value) return true;
-  if (s.pctFiling.on !== d.pctFiling.on || s.pctFiling.value !== d.pctFiling.value) return true;
-  if (s.priority.on !== d.priority.on || (s.priority.on && s.priority.value !== d.priority.value)) return true;
-  if (s.grant.on !== d.grant.on || s.grant.value !== d.grant.value) return true;
-  if (s.disclosure.on !== d.disclosure.on || (s.disclosure.on && (s.disclosure.value !== d.disclosure.value || s.disclosure.kind !== d.disclosure.kind))) return true;
-  if (s.publication.on !== d.publication.on || (s.publication.on && s.publication.value !== d.publication.value)) return true;
-  return false;
+  return isMeaningfullyCustomized(s, defaultState());
 }

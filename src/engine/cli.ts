@@ -1,5 +1,6 @@
-// Command-style argument parsing and execution for fee plans, deadlines, date resolution,
-// scenario comparisons, coverage reports, summaries, email blurbs, and what-if analysis.
+// `pt fees deadlines` / `pt fees plan` / `pt fees dates resolve` / `pt fees compare` / `pt fees coverage`
+// argument parsing & execution. Port of PTCLI FeesPlanningCommand.swift, FeesPlanningHelpers.swift,
+// FeesPlanningParityCommands.swift, FeesPlanningParityHelpers.swift, and FeesPlanningParityInfoCommands.swift.
 
 import {
   buildEmailBlurb,
@@ -81,7 +82,7 @@ import type {
 
 export type CLIKind = "deadlines" | "plan";
 
-/** Thrown for CLI usage errors rejected before calling the service. */
+/** Thrown for anything the Swift CLI rejects with exit code 2 before calling the service. */
 export class CLIUsageError extends Error {
   constructor(message: string) {
     super(message);
@@ -140,8 +141,8 @@ interface ParsedArgs {
   flags: Set<string>;
 }
 
-/** Strict integer parser: optional sign followed by ASCII digits only. */
-function parseStrictInt(raw: string): number | undefined {
+/** Swift `Int(String)`: optional sign then ASCII digits only. */
+function swiftInt(raw: string): number | undefined {
   if (!/^[+-]?[0-9]+$/.test(raw)) return undefined;
   const n = Number(raw);
   return Number.isSafeInteger(n) ? n : undefined;
@@ -165,7 +166,7 @@ function parsePlanningArgs(
       } else if (optionalInt.has(arg)) {
         if (i + 1 < args.length) {
           const next = args[i + 1];
-          const n = parseStrictInt(next);
+          const n = swiftInt(next);
           if (n !== undefined) {
             if (n < 0) return undefined;
             parsed.optionalInts[arg] = n;
@@ -362,15 +363,15 @@ function parseYears(raw: string | undefined): number[] | undefined | null {
   for (const token of splitCSV(raw)) {
     const bounds = token.split("-");
     if (bounds.length === 2) {
-      const lo = parseStrictInt(bounds[0]);
-      const hi = parseStrictInt(bounds[1]);
+      const lo = swiftInt(bounds[0]);
+      const hi = swiftInt(bounds[1]);
       if (lo !== undefined && hi !== undefined && lo >= 1 && lo <= 25 && hi >= lo && hi <= 25) {
         for (let y = lo; y <= hi; y++) years.push(y);
         continue;
       }
       return null;
     }
-    const y = bounds.length === 1 ? parseStrictInt(token) : undefined;
+    const y = bounds.length === 1 ? swiftInt(token) : undefined;
     if (y !== undefined && y >= 1 && y <= 25) years.push(y);
     else return null;
   }
@@ -599,7 +600,7 @@ function parseCLIInternal(
     const unusedEPStates = checkUndecidedEPStates(epPath);
     let claims: number | undefined;
     if (v["--claims"] !== undefined) {
-      const n = parseStrictInt(v["--claims"]);
+      const n = swiftInt(v["--claims"]);
       if (n === undefined || n < 0) {
         throw new CLIUsageError(`${prefix}: --claims must be a non-negative integer`);
       }
@@ -651,7 +652,7 @@ function parseCLIInternal(
   const nonNeg = (key: string): number | undefined => {
     const raw = v[key];
     if (raw === undefined) return undefined;
-    const n = parseStrictInt(raw);
+    const n = swiftInt(raw);
     if (n === undefined || n < 0) {
       throw new CLIUsageError(
         `${prefix}: --claims, --independent, --pages, --sheets, --words, and --claims-words must be non-negative integers`,
@@ -725,8 +726,8 @@ function parseCLIInternal(
 }
 
 /**
- * Parses command-style `deadlines` or `plan` arguments into service params. `today` is used
- * when `--as-of` is absent. Throws CLIUsageError on invalid arguments.
+ * Parses `pt fees deadlines|plan` arguments into service params, as the Swift CLI does. `today` replaces
+ * FeesCommand.today() when `--as-of` is absent. Throws CLIUsageError with the CLI's stderr text.
  */
 export function parseCLIArgs(kind: "deadlines", args: string[], today?: string): ProjectDeadlinesParams;
 export function parseCLIArgs(kind: "plan", args: string[], today?: string): UnifiedFeePlanParams;
@@ -976,7 +977,7 @@ export function runCompareCLI(
 
   const optInt = (key: string): number | undefined => {
     if (v[key] === undefined) return undefined;
-    const n = parseStrictInt(v[key]);
+    const n = swiftInt(v[key]);
     if (n === undefined || n < 0) {
       throw new CLIUsageError(`${prefix}: ${key} must be a non-negative integer`);
     }
@@ -1057,7 +1058,7 @@ export function runCoverageCLI(
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// CLI helpers: ICS calendar export, topic summaries, and email blurbs
+// Phase A3 CLI helpers: `pt fees deadlines --export-ics`, `pt fees summary`, `pt fees blurb`
 
 export interface DeadlinesICSSpec {
   path: string;
@@ -1230,7 +1231,7 @@ export interface SummaryCLIResult {
   renderedText: string;
 }
 
-/** Runs topic-based summary generation from CLI-style arguments. */
+/** Runs `pt fees summary --topic ...` (Phase A3 topic mode). */
 export function runSummaryCLI(
   args: string[],
   data: EngineData,
@@ -1371,7 +1372,7 @@ export function runSummaryCLI(
   const fxRates = resolveFXRates(v["--fx-rate"], fxTo, asOf, prefix);
   const optInt = (key: string): number | undefined => {
     if (v[key] === undefined) return undefined;
-    const n = parseStrictInt(v[key]);
+    const n = swiftInt(v[key]);
     if (n === undefined || n < 0) {
       throw new CLIUsageError(`${prefix}: ${key} must be a non-negative integer`);
     }
@@ -1478,7 +1479,7 @@ export interface BlurbCLIResult {
   renderedText: string;
 }
 
-/** Runs email blurb generation from CLI-style arguments. */
+/** Runs `pt fees blurb` (Phase A3). */
 export function runBlurbCLI(
   args: string[],
   data: EngineData,
@@ -1631,7 +1632,7 @@ export function runBlurbCLI(
   const nonNeg = (key: string): number | undefined => {
     const raw = v[key];
     if (raw === undefined) return undefined;
-    const n = parseStrictInt(raw);
+    const n = swiftInt(raw);
     if (n === undefined || n < 0) {
       throw new CLIUsageError(
         `${prefix}: --claims, --independent, --pages, --sheets, --words, and --claims-words must be non-negative integers`,
@@ -1758,7 +1759,7 @@ export function runBlurbCLI(
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// CLI helper: what-if timeline evaluation
+// Phase B3 CLI helper: `pt fees what-if`
 
 export interface WhatIfCLIResult {
   envelope: VersionedEnvelope<WhatIfDiff>;
@@ -1862,7 +1863,7 @@ export function runWhatIfCLI(
   const asOf = v["--as-of"] ?? today ?? todayLocal();
   if (!isDate(asOf)) throw new CLIUsageError(`${prefix}: --as-of '${asOf}' must be YYYY-MM-DD`);
 
-  // Build baseline & candidate dates via TimelineScrubSession.
+  // Build baseline & candidate dates via TimelineScrubSession (exact port of FeesWhatIfCommand.swift).
   const rawExprs: Partial<Record<ProjectDateKey, string>> = {};
   if (v["--disclosure"] !== undefined) rawExprs.disclosure = v["--disclosure"];
   if (v["--priority"] !== undefined) rawExprs.priority = v["--priority"];
@@ -1929,7 +1930,7 @@ export function runWhatIfCLI(
   const nonNeg = (key: string): number | undefined => {
     const raw = v[key];
     if (raw === undefined) return undefined;
-    const n = parseStrictInt(raw);
+    const n = swiftInt(raw);
     if (n === undefined || n < 0) throw new CLIUsageError(`${prefix}: ${key} must be a non-negative integer`);
     return n;
   };

@@ -1,7 +1,8 @@
-// Engine data models, JSON schedule schemas, and service input/report types.
+// Types mirroring the Swift PTFees / PTJurisdictions / PTService models. Field names are identical to the Swift
+// JSON (Codable) encoding; optional fields are the Swift optionals (omitted from JSON when nil).
 
 // ---------------------------------------------------------------------------------------------------------------
-// Fee schedules
+// Fee schedules (PTFees Interface/FeeSchedule.swift)
 
 export type FeeExpr =
   | { const: number }
@@ -43,7 +44,7 @@ export interface FeeSchedule {
   items: FeeItem[];
 }
 
-// Fee evaluation
+// FeeEngine.swift
 export interface FeeProjectionInput {
   entity: string;
   variables: Record<string, number>;
@@ -88,7 +89,7 @@ export interface FeeProjection {
   needsInput: FeeNeed[];
 }
 
-// Claim and page counting
+// FeeCounting.swift
 export interface FeeClaimWeight {
   claim: number;
   weight: number;
@@ -103,7 +104,7 @@ export interface FeeClaimCounts {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Renewals
+// Renewals (Renewals.swift)
 
 export type RenewalBasis = "grant" | "filing";
 export type RenewalDueRule = "sameDay" | "monthEnd";
@@ -212,7 +213,7 @@ export interface RenewalTimeline {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// FX
+// FX (FX.swift)
 
 export interface FXRate {
   source: string;
@@ -225,7 +226,7 @@ export interface FXRate {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Jurisdiction tables
+// PTJurisdictions tables
 
 export type RuleClarity = "clear" | "conditionalOrAmbiguous";
 
@@ -544,7 +545,7 @@ export interface FeeRulesTable {
   rules: FeeRule[];
 }
 
-// Attorney and translation estimates
+// AttorneyFees.swift
 export interface AttorneyFeeAssociate {
   name: string;
   firm?: string;
@@ -590,7 +591,7 @@ export interface TranslationRateOverride {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Planner and deadlines
+// Planner / deadlines (UnifiedFeePlanner.swift, ProjectDeadlines.swift, FeeLifecycleStage.swift)
 
 export type UnifiedEntityTier = "standard" | "small" | "micro";
 export type FeePhase = "preGrant" | "postGrant";
@@ -642,7 +643,7 @@ export type FeeLifecycleStage =
   | "maintenance"
   | "postGrantRemedy";
 
-/** Discriminated JSON shape of `EPGrantPath` (classic validation vs. Unitary Patent). */
+/** Swift's synthesized Codable shape of `EPGrantPath` (an enum with associated values). */
 export type EPGrantPath =
   | { undecided: Record<string, never> }
   | { unitaryPatent: { additionalClassicStates: string[] } }
@@ -848,7 +849,8 @@ export interface ProjectDeadlinesReport {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Service parameters. Optional fields fall back to service defaults when omitted.
+// Service parameters (PTService Interface/ProjectDeadlinesService.swift). Fields with Swift defaults are optional
+// here; omitted means the Swift default.
 
 export interface ProjectDeadlinesParams {
   offices: string[];
@@ -981,7 +983,7 @@ export interface MapCoverageTable {
   regionPresets: WorldMapRegionPreset[];
 }
 
-/** Every bundled fee schedule, renewal schedule, and reference table loaded from `public/data/`. */
+/** Every bundled schedule and table, as exported by tools/export-web-data (JSON of the Swift decoders). */
 export interface EngineData {
   offices: { fees: string[]; renewals: string[] };
   feeSchedules: Record<string, FeeSchedule>;

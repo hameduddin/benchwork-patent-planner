@@ -1,4 +1,5 @@
 // Fee expression evaluation, schedule checks and projection.
+// Port of PTFees Impl/FeeEngineImpl.swift and Interface/FeeCounting.swift (FeeVariable, FeeClaimCounts.variables).
 
 import { isDate } from "./dates.ts";
 import { FeeError } from "./errors.ts";

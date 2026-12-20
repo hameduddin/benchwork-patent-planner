@@ -1,4 +1,4 @@
-// Golden tests: verify the TypeScript engine reproduces all saved reference outputs in test/goldens/.
+// Golden tests: the TypeScript engine must reproduce the Swift CLI `--json` output exactly.
 // Run: node --test test/
 
 import assert from "node:assert/strict";
@@ -122,7 +122,7 @@ for (const file of readdirSync(goldenDir).filter((f) => f.endsWith(".json")).sor
   });
 }
 
-// Service input validation messages.
+// Service validation messages (ProjectDeadlinesServiceImpl.swift).
 const rejects = (fn: () => unknown, message: string) =>
   assert.throws(fn, (e: unknown) => e instanceof InvalidParamsError && e.message === message);
 

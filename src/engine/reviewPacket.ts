@@ -1,4 +1,5 @@
-// Offline standalone Review Packet (`.html`) builder.
+// Offline standalone Review Packet (`.html`) builder (Phase C3).
+// Port of PTService ReviewPacketHTML.swift, ReviewPacketHTMLImpl.swift, and ReviewPacketHTMLTemplate.swift.
 // Zero external requests/CDNs, strict CSP, JSON Unicode escaping (`\u003c`/`\u003e`/`\u0026`/`\u2028`/`\u2029`),
 // `textContent`-only inline DOM rendering (zero `innerHTML`), Share-Safe default, role-neutral copy.
 
@@ -17,7 +18,7 @@ import {
 } from "./summaries.ts";
 import type { FeePlannerReport, ProjectDeadlinesReport } from "./types.ts";
 
-/** Generous safety cap for HTML tables; if ever exceeded, an explicit prominent notice is rendered. */
+/** Generous safety cap for HTML tables; if ever exceeded, an explicit prominent notice is rendered (H11). */
 export const MAX_REVIEW_PACKET_TABLE_ROWS = 2_000;
 
 export interface ReviewPacketOptions {
@@ -390,7 +391,7 @@ function renderHeader(
   const modeBadge = isShareSafe
     ? '<span class="badge badge-safe">Share-Safe Mode</span>'
     : '<span class="badge badge-warn">Includes Private Notes</span>';
-  // Privacy: never reveal existence/count of stripped private notes in Share-Safe rendered HTML.
+  // Privacy (Round 2 §1): never reveal existence/count of stripped private notes in Share-Safe rendered HTML.
   const strippedBadge = "";
   void strippedPrivateCount;
   const noticeBlock = unverifiedNotice

@@ -1,4 +1,5 @@
-// Interactive world map: equirectangular projection in tenths of a degree,
+// Interactive world map, ported from the desktop app (app/WorldMap*.swift and
+// PTJurisdictions WorldMap): equirectangular projection in tenths of a degree,
 // 1x-12x zoom, drag to pan, pinch to zoom, integer ray-cast hit-testing with
 // micro-markers first, regional office coverage, hover card and click actions.
 
@@ -205,7 +206,7 @@ export function renderMapCard(ctx: Ctx, mode: MapMode): string {
       body = `<div class="pf-map-presets">${presets
         .map(
           (p) =>
-            `<button type="button" class="pf-map-preset ${v.preset === p.id ? "on" : ""}" data-map="preset" data-v="${esc(p.id)}" title="Zoom map to ${esc(p.displayName)}">${esc(p.displayName)}</button>`,
+            `<button type="button" class="pf-map-preset ${v.preset === p.id ? "on" : ""}" data-map="preset" data-v="${esc(p.id)}"${p.id === "europe" ? ' data-demo="map-zoom-europe"' : ""} title="Zoom map to ${esc(p.displayName)}">${esc(p.displayName)}</button>`,
         )
         .join("")}</div>
       <div class="pf-row pf-wrap pf-map-controls">
@@ -213,10 +214,11 @@ export function renderMapCard(ctx: Ctx, mode: MapMode): string {
         <span class="pf-zoom-label" aria-live="polite">${v.vp.zoom.toFixed(1)}×</span>
         <button type="button" class="pf-btn pf-zoom" data-map="zoom-in" title="Zoom in" aria-label="Zoom in" ${v.vp.zoom >= MAX_ZOOM - 0.01 ? "disabled" : ""}>+</button></span>
         <span class="pf-map-sep"></span>${legend}
-        ${isDefaultWorldViewport(v.vp, ctx.cat.mapCoverage) ? "" : `<button type="button" class="pf-btn pf-right" data-map="reset" title="Reset pan and zoom to World view">↺ Reset View</button>`}
+        ${isDefaultWorldViewport(v.vp, ctx.cat.mapCoverage) ? "" : `<button type="button" class="pf-btn pf-right" data-map="reset" data-demo="map-zoom-reset" title="Reset pan and zoom to World view">↺ Reset View</button>`}
       </div>
       <div class="pf-map-canvas" data-map-mode="${mode}">
         <canvas aria-label="World map of patent offices. Use the office list in the sidebar for keyboard access." role="img"></canvas>
+        <div class="pf-map-demo-anchor" data-demo="map-country-US" aria-hidden="true" hidden></div>
         <div class="pf-map-tip" hidden></div>
         <span class="pf-map-attr">Map: Natural Earth 110m</span>
       </div>
@@ -360,6 +362,17 @@ function draw(
     g.stroke();
   }
   g.setLineDash([]);
+  // Update projected US demo anchor so automated capture can locate the canvas US centroid cleanly.
+  const usAnchor = canvas.parentElement?.querySelector<HTMLElement>('[data-demo="map-country-US"]');
+  if (usAnchor) {
+    const [ux, uy] = projectLonLat10(v, sz, -985, 395, mc);
+    const visible = ux >= 0 && ux <= sz.w && uy >= 0 && uy <= sz.h;
+    usAnchor.hidden = !visible;
+    if (visible) {
+      usAnchor.style.left = `${ux.toFixed(1)}px`;
+      usAnchor.style.top = `${uy.toFixed(1)}px`;
+    }
+  }
   // Micro-markers
   const r = mapMicroRadius(v);
   for (const c of atlas!.countries) {
@@ -788,6 +801,7 @@ function updateControls(wrap: HTMLElement, mode: MapMode, mc?: MapCoverageTable,
     reset.type = "button";
     reset.className = "pf-btn pf-right";
     reset.dataset.map = "reset";
+    reset.dataset.demo = "map-zoom-reset";
     reset.title = "Reset pan and zoom to World view";
     reset.textContent = "↺ Reset View";
     reset.addEventListener("click", () => {

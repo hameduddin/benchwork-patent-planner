@@ -1,4 +1,4 @@
-// Renewal / maintenance fee timelines.
+// Renewal / maintenance fee timelines. Port of PTFees Impl/RenewalsImpl.swift and Interface/Renewals.swift.
 
 import { addMonths, formatDate, isDate, maxStr, monthEnd, parseDate } from "./dates.ts";
 import { FeeError } from "./errors.ts";
@@ -282,14 +282,14 @@ export function renewalTimeline(s: RenewalSchedule, input: RenewalInput): Renewa
     const basisParsed = parseDate(basisDate);
     if (s.office === "SA" && s.basis === "filing" && basisParsed !== undefined) {
       // Saudi Arabia (SAIP): annual fees are payable Jan 1–Mar 31 starting the calendar year after filing,
-      // with a 3-month grace period Apr 1–Jun 30 (Saudi Patent Law Art. 19).
+      // with a 3-month grace period Apr 1–Jun 30 (Saudi Patent Law Art. 19; documented in renewals-sa.toml) (N7).
       const yearOffset = Math.max(1, Math.trunc(stage.monthsFromBasis / 12));
       const dueYear = basisParsed[0] + yearOffset;
       saWindowOpens = formatDate(dueYear, 1, 1);
       due = formatDate(dueYear, 3, 31);
       saGraceEnds = formatDate(dueYear, 6, 30);
     } else if (s.office === "ID" && s.basis === "filing" && !isLate) {
-      // Indonesia (Law 65/2024): annual fees fall due 1 month before each filing anniversary.
+      // Indonesia (Law 65/2024): annual fees fall due 1 month before each filing anniversary (N7).
       due = addMonths(anniversary, -1) ?? anniversary;
     } else {
       const renewalDate = isLate && lateDate !== undefined ? lateDate : anniversary;
@@ -310,7 +310,7 @@ export function renewalTimeline(s: RenewalSchedule, input: RenewalInput): Renewa
       }
     }
     // Grant-anchored schedules with a statutory filing-date term cap (e.g. US, JP, KR 20-year term from filing):
-    // exclude stages whose due date / period starts on or after `filingDate + maxTermYearsFromFiling`.
+    // exclude stages whose due date / period starts on or after `filingDate + maxTermYearsFromFiling` (T11).
     if (maxExpiry !== undefined && (anniversary >= maxExpiry || due >= maxExpiry)) {
       omittedAfterExpiry.push(stage.label);
       continue;

@@ -1,4 +1,4 @@
-// Fullscreen controller:
+// Fullscreen controller modeled on Drivewell Benchwork:
 // Uses the native Fullscreen API on documentElement with a graceful CSS viewport-fill
 // fallback (`html.pf-fullscreen`) so fullscreen works standalone, in headless browsers,
 // and when embedded inside another page.
@@ -50,6 +50,8 @@ export interface FullscreenControllerOptions {
   appEl?: { scrollTop: number } | null;
   /** Set false when clicks are already routed via a delegated `[data-act]` listener. */
   bindButtonClick?: boolean;
+  /** Start in CSS viewport-fill fullscreen mode on load (without needing a user gesture). */
+  initialActive?: boolean;
   onLayoutChange?: (active: boolean) => void;
 }
 
@@ -189,8 +191,9 @@ export function createFullscreenController(opts: FullscreenControllerOptions): F
 
   // Initialize button ARIA & class state cleanly.
   const initialNative = Boolean(doc.fullscreenElement);
+  const initialViewport = Boolean(opts.initialActive || doc.documentElement?.classList?.contains(FULLSCREEN_CLASS));
   nativeActive = initialNative;
-  applyUi(initialNative, false);
+  applyUi(initialNative || initialViewport, false);
 
   if (bindButtonClick && button?.addEventListener) {
     button.addEventListener("click", toggle);

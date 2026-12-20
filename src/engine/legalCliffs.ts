@@ -1,4 +1,6 @@
-// Pure, synchronous, data-driven statutory & tariff legal cliff detector.
+// Pure, synchronous, data-driven statutory & tariff legal cliff detector (Phase B3).
+// Port of PTService LegalCliffDetector.swift, LegalCliffDetectorImpl.swift,
+// LegalCliffDetectorPriorityAndFeesImpl.swift, and FeeScheduleEffectiveStepsImpl.swift.
 // All 10 LegalCliffKinds derive thresholds and citations strictly from `EngineData` (public/data/).
 
 import { addMonths, isDate } from "./dates.ts";
@@ -93,7 +95,7 @@ const GRACE_CATEGORY_LABELS: Record<string, string> = {
 };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Fee Schedule Effective Steps Extraction
+// Fee Schedule Effective Steps Extraction (FeeScheduleEffectiveStepsImpl.swift)
 
 function extractStepsForOffice(
   office: string,
@@ -328,7 +330,7 @@ function detectNoveltyCliffs(
 
     // 1a. Strict novelty bar (months === 0 or narrowExceptions)
     // Compare against effective filing date (earliest of priority and filing) so a disclosure AFTER
-    // a valid priority date (`disclosure >= priority`) never falsely triggers a strict novelty bar.
+    // a valid priority date (`disclosure >= priority`) never falsely triggers a strict novelty bar (N14).
     if (rule.months === 0 || rule.category === "narrowExceptions") {
       const baseEff = graceAnchor("effectiveFiling", baselineDates, office, route) ?? baseAnchor;
       const candEff = graceAnchor("effectiveFiling", candidateDates, office, route) ?? candAnchor;

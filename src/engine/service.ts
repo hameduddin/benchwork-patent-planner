@@ -1,4 +1,5 @@
-// Service entry points: input validation, defaults, and table selection over the bundled data.
+// Service wiring: validation, defaults and table selection exactly as PTService
+// Impl/ProjectDeadlinesServiceImpl.swift (projectDeadlines / unifiedFeePlan), over the bundled data only.
 
 import { todayLocal } from "./dates.ts";
 import { FeeError, InvalidParamsError } from "./errors.ts";

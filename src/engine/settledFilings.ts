@@ -1,4 +1,5 @@
 // Single place where per-office dates meet the filing route, for both `planUnified` and `computeProjectDeadlines`.
+// Port of PTFees Impl/SettledFilings.swift, Impl/SettledFilingNotices.swift, and Impl/SettledPlans.swift.
 
 import { minStr } from "./dates.ts";
 import {

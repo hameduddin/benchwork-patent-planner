@@ -361,18 +361,19 @@ test("UI regression: visible annotations bar, contextual note badges, anchor pop
   });
   ctx.s.annotations = [note];
 
-  // Fee Planner renders Notes bar + general:plan + office + fee line badges
+  // Fee Planner renders general:plan + office + fee line badges, and Notes & Sharing lens renders annotations-bar
   const feesHtml = renderFees(ctx);
-  assert.match(feesHtml, /data-testid="annotations-bar"/);
   assert.match(feesHtml, /data-anchor="general:plan"/);
   assert.match(feesHtml, /data-anchor="fee:US"/);
   assert.match(feesHtml, /class="pf-note-badge/);
+  ctx.s.open.feeLens = "notes";
+  assert.match(renderFees(ctx), /data-testid="annotations-bar"/);
+  ctx.s.open.feeLens = "offices";
 
-  // Deadlines List, Compact, and Timeline views render Notes bar + contextual badges
+  // Deadlines List, Compact, and Timeline views render contextual badges (Notes bar lives in toolbar modal + Fees Notes lens)
   ctx.s.mode = "deadlines";
   ctx.s.dlView = "list";
   const listHtml = renderDeadlines(ctx);
-  assert.match(listHtml, /data-testid="annotations-bar"/);
   assert.match(listHtml, /data-anchor="date:filing"/);
   assert.match(listHtml, /Notes \(1\)/);
   assert.match(listHtml, /data-anchor="marker:note:board1"/);
@@ -434,10 +435,11 @@ test("UI regression: index.html toolbar and non-destructive main.ts drag wiring"
   const html = readFileSync(join(here, "../index.html"), "utf8");
   assert.match(html, /id="pf-notes-open"/);
   assert.match(html, /id="pf-summary-open"/);
-  assert.match(html, /value="ics"/);
-  assert.match(html, /value="ptplan"/);
-  assert.match(html, /value="ptnotes"/);
-  assert.match(html, /value="packet"/);
+  assert.match(html, /data-act="settings-layout"/);
+  assert.match(html, /data-v="ics"/);
+  assert.match(html, /data-v="ptplan"/);
+  assert.match(html, /data-v="ptnotes"/);
+  assert.match(html, /data-v="packet"/);
 
   const mainSrc = readFileSync(join(here, "../src/ui/main.ts"), "utf8");
   // Ensure onDragMove patches in-place rather than calling full render() and destroying <svg>
@@ -715,7 +717,7 @@ test("UI regression: fullscreen toggle, ARIA attributes, Escape precedence, and 
   const mainSrc = readFileSync(join(here, "../src/ui/main.ts"), "utf8");
   assert.match(mainSrc, /case "fullscreen-toggle":/);
   assert.match(mainSrc, /syncViewportMeasurements/);
-  assert.match(mainSrc, /if \(dialog\.open\) return;/);
+  assert.match(mainSrc, /if \(dialog\.open \|\| anyOtherDialogOpen\) return;/);
 
   // Helper to build lightweight mock DOM for controller testing
   function makeMockEnv(mode: "native" | "reject" | "unsupported") {

@@ -1,5 +1,6 @@
 // Pure civil-day interactive timeline scrub state machine (`TimelineScrubSession`) and
-// headless `WhatIfDiff` evaluator & Markdown formatter.
+// headless `WhatIfDiff` evaluator & Markdown formatter (Phase B3).
+// Port of PTService TimelineScrub.swift, TimelineScrubImpl.swift, and WhatIfEvaluatorImpl.swift.
 // Pure civil-day integer math; zero floats; role-neutral vocabulary only.
 
 import { addDays, addMonths, daysBetween, daysIn, epochDays, formatDate, isDate, parseDate } from "./dates.ts";
@@ -465,7 +466,7 @@ export class TimelineScrubSession {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// WhatIfEvaluator
+// WhatIfEvaluator (WhatIfEvaluatorImpl.swift)
 
 type ShiftUnit = "days" | "weeks" | "months" | "years";
 

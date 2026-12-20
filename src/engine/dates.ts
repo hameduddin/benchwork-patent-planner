@@ -1,11 +1,12 @@
 // Pure civil-calendar arithmetic on `YYYY-MM-DD` strings.
+// Ports FeeEngineImpl.isDate, RenewalsImpl.addMonths/monthEnd and ProjectDeadlinesCalendarImpl.swift.
 
-/** Truncating integer division (toward zero). */
+/** Swift integer division (truncates toward zero). */
 export function idiv(a: number, b: number): number {
   return Math.trunc(a / b);
 }
 
-/** Truncating remainder (sign follows the dividend), normalised so -0 never leaks. */
+/** Swift `%` (sign follows the dividend), normalised so -0 never leaks. */
 export function imod(a: number, b: number): number {
   const r = a % b;
   return r === 0 ? 0 : r;

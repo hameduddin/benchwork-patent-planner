@@ -1,4 +1,5 @@
-// Weekend & holiday deadline rollover and office calendar helpers.
+// Weekend & holiday deadline rollover. Port of PTFees Impl/DeadlineHolidayAdjusterImpl.swift and the
+// PTJurisdictions DeadlineHolidaysImpl helpers (canonicalOfficeCode, calendar(for:)).
 
 import { civilFromEpochDays, daysIn, epochDays, formatDate, idiv, imod, maxStr, parseDate } from "./dates.ts";
 import type { DeadlineHolidaysTable, HolidayCalendarHorizon, OfficeHolidayCalendar } from "./types.ts";
@@ -185,7 +186,7 @@ function unchanged(date: string): HolidayAdjustmentResult {
 /**
  * Returns the calendar's explicit `knownThrough`, or — when `knownThrough` is omitted on a calendar that lists
  * explicit `datedHolidays` — derives `YYYY-12-31` from the latest listed closure year so deadlines after that
- * year still emit the unconfirmed-closures notice.
+ * year still emit the unconfirmed-closures notice (T12).
  */
 function effectiveKnownThrough(cal: OfficeHolidayCalendar): string | undefined {
   if (cal.knownThrough !== undefined) return cal.knownThrough;

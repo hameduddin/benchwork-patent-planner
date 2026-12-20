@@ -1,4 +1,6 @@
-// Multi-jurisdiction project deadlines, grace-period & priority-restoration advisories, and the EP post-grant fork.
+// Multi-jurisdiction project deadlines. Port of PTFees Impl/ProjectDeadlinesImpl.swift (the deadline-rules-table path,
+// which PTService always takes), Impl/ProjectDeadlinesAdvisoriesImpl.swift, Impl/EPPostGrantForkImpl.swift (fork +
+// renewal milestones), and Impl/PriorityRestorationImpl.swift.
 
 import { addDays, addMonths, daysBetween, epochDays, isDate, maxStr, minStr, parseDate } from "./dates.ts";
 import { evaluateDeadlineRules } from "./deadlineRules.ts";
@@ -612,7 +614,7 @@ function evaluateGracePeriods(
 
     // Only emit an actionable grace filing deadline milestone for offices with a broad or conditional
     // self-disclosure grace period. Strict-novelty / narrow-exception offices (e.g. EP, CN, GB, DE, FR, WO)
-    // remain in `graceAlerts` without creating a misleading self-disclosure deadline chip.
+    // remain in `graceAlerts` without creating a misleading self-disclosure deadline chip (H12/N4).
     if (rule.category === "narrowExceptions" || deadline === undefined) continue;
     const titlePrefix = isPlanned ? "Fallback grace filing deadline" : "Grace period filing deadline";
     const qualifier = rule.category === "conditionalDeclaration" ? ", declaration required" : "";
@@ -946,7 +948,7 @@ function evaluatePriorityRestoration(
     const cutoff14 = addMonths(prio, 14);
     if (cutoff12 === undefined || cutoff14 === undefined) continue;
     // Paris Convention Art. 4C(3): a 12-month priority deadline falling on a weekend or office closure extends
-    // to the next working day; timely filing on that next working day does NOT require restoration of priority.
+    // to the next working day; timely filing on that next working day does NOT require restoration of priority (N14).
     const effectiveCutoff12 = adjustedPriorityCutoff(cutoff12, office, adjustForHolidays, holidayTable);
     const effectiveCutoff14 = adjustForHolidays
       ? adjustedPriorityCutoff(cutoff14, office, true, holidayTable)

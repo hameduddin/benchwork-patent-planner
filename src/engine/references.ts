@@ -1,4 +1,4 @@
-// Plain-language official reference labels and URLs.
+// Plain-language official reference labels and URLs. Port of PTFees Interface/OfficialReferences.swift.
 // Canonical international links come from `tables/official-references.json` via `officialReferencesFrom()`;
 // `REF` holds static fallbacks when no table is provided.
 

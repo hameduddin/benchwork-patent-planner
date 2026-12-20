@@ -1,4 +1,6 @@
-// Topic-oriented summaries, non-overlapping Spend-Gate breakdowns, and shared Markdown/plain-text/HTML renderers.
+// Topic-oriented summaries, non-overlapping Spend-Gate breakdowns, and shared Markdown/plain-text/HTML
+// renderers (Phase A3). Port of PTService SummaryBriefing.swift, SummaryBriefingImpl.swift,
+// SummaryRenderImpl.swift, and FeesPlanningActorImpl snapshot mappers.
 // Role-neutral vocabulary only; zero floats; pure civil-day math.
 
 import { addDays, isDate } from "./dates.ts";
@@ -18,7 +20,7 @@ import type {
 } from "./types.ts";
 
 // ---------------------------------------------------------------------------------------------------------------
-// Snapshot DTOs
+// Snapshot DTOs (matching PTService FeesPlanningActorImpl.mapPlanSnapshot / mapDeadlinesSnapshot)
 
 export interface FeePlannerLineItem {
   id: string;
@@ -167,7 +169,7 @@ export interface DeadlinesSnapshot {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Summary Types
+// Summary Types (SummaryBriefing.swift)
 
 export type SummaryTopic =
   | "cost"
@@ -574,9 +576,9 @@ export function mapDeadlinesSnapshot(report: ProjectDeadlinesReport): DeadlinesS
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Formatting, Escaping, Notices & Open-Item Filtering
+// Formatting, Escaping, Notices & Open-Item Filtering (SummaryRenderImpl.swift + FeeBlocksImpl.money)
 
-/** Formats minor currency units as `"USD 1,234.00"` or `"JPY 150,000"`. */
+/** Exact port of Swift `FeeBlocksImpl.money(_:_:_:)`: `"USD 1,234.00"` or `"JPY 150,000"`. */
 export function formatFeeMoney(minor: number, currency: string, minorUnitsPerMajor: number): string {
   const sign = minor < 0 ? "-" : "";
   const value = Math.abs(Math.trunc(minor));
@@ -698,7 +700,7 @@ export function parseOpenItemsJSON(text: string): SummaryOpenItem[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Shared Renderers
+// Shared Renderers (SummaryRenderImpl.swift)
 
 export function renderMarkdownSections(title: string, sections: SummarySection[]): string {
   const out: string[] = [`# ${title}`];
@@ -809,7 +811,7 @@ export function renderHTMLSections(
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Spend-Gate Breakdown
+// Spend-Gate Breakdown (SummaryBriefingImpl.swift)
 
 const GATE_ORDER: readonly { key: string; label: string }[] = [
   { key: "now", label: "Due Now / Filing" },
@@ -915,7 +917,7 @@ export function spendGateBreakdown(
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Topic Summary Builder
+// Topic Summary Builder (SummaryBriefingImpl.swift)
 
 function compareMilestones(a: MilestoneItem, b: MilestoneItem): number {
   if (a.date !== b.date) return a.date < b.date ? -1 : 1;
@@ -1231,7 +1233,7 @@ function buildOpenItemSections(
       .join(", ");
     lines.push(`Items: ${items.length} (${breakdown}).`);
   }
-  // Privacy: never disclose stripped private note count in Share-Safe rendered text.
+  // Privacy (Round 2 §1): never disclose stripped private note count in Share-Safe rendered text.
   void strippedPrivateCount;
   const bullets = items.map((item) => {
     const authorPart = item.author !== undefined ? ` (${item.author})` : "";

@@ -1,5 +1,6 @@
 // Pure WorldMap country state resolver, regional coverage engine, and lon10/lat10 viewport math
 // backed strictly by `tables/map-coverage.json` and `tables/official-references.json` (zero hardcoded member lists).
+// Port of PTService Interface/WorldMap.swift, Impl/WorldMapCoverageServiceImpl.swift & Impl/WorldMapViewportMathImpl.swift.
 
 import { allowsUnitaryPatent, unitaryPatentStates, type EPMembershipData } from "./epMembership.ts";
 import { reconcileEPStatesWithOfficesList } from "./scenarios.ts";
@@ -154,7 +155,7 @@ export interface RegionalCoverageInput {
 }
 
 /**
- * Computes an ISO-2 -> covering regional offices map for the active plan.
+ * Computes ISO-2 -> covering regional offices map matching Swift `WorldMapCoverageServiceImpl.regionalCoveredCountries`.
  * - `EP` with `epIsUP && allowsUnitaryPatent(epGrantDate)` covers `EP-UP` states (date-aware: excludes RO pre-2024-09-01)
  *   plus any reconciled `epStates` under `EP`.
  * - `EP` without UP covers all 40 EPC states (incl. `MD`) when `epStates` is empty, or `epStates` when specified.
@@ -289,7 +290,7 @@ export function resolveAllCountryStates(
 
 /**
  * Computes effective geographic coverage across direct national filings and regional offices (`EP`, `EP-UP`, `EA`, `AP`, `OA`).
- * Produces the structured coverage report across selected offices and regional memberships.
+ * Exact port of Swift `WorldMapCoverageServiceImpl.coverageReport` used by `pt fees coverage --json`.
  */
 export function buildCoverageReport(options: {
   atlas: WorldMapAtlas;

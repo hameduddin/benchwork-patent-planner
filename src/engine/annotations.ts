@@ -1,5 +1,6 @@
 // Role-neutral plan annotations, validated semantic anchor grammar, deletion tombstones,
-// merge DTOs, and default text redaction helpers.
+// merge DTOs, and RFC 0001 §17 redaction helpers (Phase C3).
+// Port of PTService Interface/PlanAnnotations.swift.
 // Role-neutral vocabulary ONLY (zero legal-role terms).
 
 import { PROJECT_DATE_KEYS, type ProjectDateKey } from "./dateSpec.ts";

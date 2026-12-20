@@ -1,5 +1,6 @@
 // One route per EPC country: the conflict check, settled EP post-grant path, and the notes both reports
 // carry when EPC countries are filed nationally next to EP.
+// Port of PTFees Interface/EPCountryRoutes.swift and Impl/EPCountryRoutesImpl.swift.
 
 import {
   allowsUnitaryPatent,

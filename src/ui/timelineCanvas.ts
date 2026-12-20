@@ -1,4 +1,4 @@
-// Interactive SVG/pointer-scrubbable Project Timeline canvas.
+// Phase B3 interactive SVG/pointer-scrubbable Project Timeline canvas.
 // Features: smooth background drag-to-pan & wheel/button zoom, draggable user-date star pill handles
 // & custom markers (in-place 60fps updates without destroying SVG), dashed ghost baseline,
 // live drag date tooltip, inline axis legal-cliff badges, contextual note indicators, and
@@ -39,7 +39,7 @@ import {
 import { officeLabel, officeName, type Ctx } from "./ctx.ts";
 import { isDate, prettyDate, relativeLabel } from "./dates.ts";
 import type { Item } from "./deadlines.ts";
-import { esc, link, seg } from "./html.ts";
+import { esc, escUi, link, seg } from "./html.ts";
 import { filingDate, grantDate, pctActive, priorityDate, type State } from "./state.ts";
 
 export const TIMELINE_SPANS: [string, number][] = [
@@ -312,7 +312,7 @@ export function renderWhatIfBanner(whatIf: TimelineWhatIfState | undefined): str
           <ul class="pf-small">${whatIf.cliffs
             .map(
               (c) =>
-                `<li class="pf-cliff-${esc(c.severity)}"><strong>[${esc(c.severity.toUpperCase())}] ${esc(c.office)} (${esc(c.cliffDate)}):</strong> ${esc(c.summary)} <span class="pf-muted">[${c.sourceURL ? link(c.sourceURL, c.citation) : esc(c.citation)}]</span></li>`,
+                `<li class="pf-cliff-${esc(c.severity)}"><strong>[${esc(c.severity.toUpperCase())}] ${esc(c.office)} (${esc(c.cliffDate)}):</strong> ${escUi(c.summary)} <span class="pf-muted">[${c.sourceURL ? link(c.sourceURL, c.citation) : esc(c.citation)}]</span></li>`,
             )
             .join("")}</ul>
         </div>`
@@ -320,19 +320,19 @@ export function renderWhatIfBanner(whatIf: TimelineWhatIfState | undefined): str
 
   const anomalyBlock =
     whatIf.anomalies.length > 0
-      ? `<div class="pf-warn pf-small"><strong>Date order notice:</strong> ${whatIf.anomalies.map(esc).join(" · ")}</div>`
+      ? `<div class="pf-warn pf-small"><strong>Date order notice:</strong> ${whatIf.anomalies.map(escUi).join(" · ")}</div>`
       : "";
 
   const canUndo = whatIf.session.canUndo || whatIf.markerUndoStack.length > 0;
   const canRedo = whatIf.session.canRedo || whatIf.markerRedoStack.length > 0;
-  return `<section class="pf-callout info pf-whatif-banner" data-testid="whatif-banner">
+  return `<section class="pf-callout info pf-whatif-banner" data-testid="whatif-banner" data-demo="whatif-bar">
     <div class="pf-row pf-between pf-wrap pf-gap">
       <span class="pf-row pf-wrap"><strong>What-If Preview Active</strong> ${costPill} ${shiftPill}</span>
       <span class="pf-row pf-wrap">
         ${relinkBtn}
         <button type="button" class="pf-btn" data-act="whatif-undo"${canUndo ? "" : " disabled"}>Undo</button>
         <button type="button" class="pf-btn" data-act="whatif-redo"${canRedo ? "" : " disabled"}>Redo</button>
-        <button type="button" class="pf-btn" data-act="whatif-revert">Revert</button>
+        <button type="button" class="pf-btn" data-act="whatif-revert" data-demo="timeline-revert">Revert</button>
         <button type="button" class="pf-btn on" data-act="whatif-apply">Apply What-If</button>
       </span>
     </div>
@@ -677,8 +677,8 @@ export function buildTimelineRenderParts(
       const pinned = s.open.tlPinned === item.id;
       const dragAttr = isCustom ? ` data-drag-marker="${esc(item.id)}" data-current-day="${esc(item.milestone.date)}"` : "";
       const a11yAttr = isCustom
-        ? ` tabindex="0" role="slider" aria-label="${esc(item.milestone.title)} marker (${esc(item.milestone.date)}). Use Left or Right arrow keys to move, Enter to inspect." aria-valuetext="${esc(item.milestone.date)}"`
-        : ` tabindex="0" role="button" aria-label="${esc(`${item.milestone.date} · ${officeText(item.milestone.office)} · ${item.milestone.title}`)}"`;
+        ? ` tabindex="0" role="slider" aria-label="${escUi(item.milestone.title)} marker (${esc(item.milestone.date)}). Use Left or Right arrow keys to move, Enter to inspect." aria-valuetext="${esc(item.milestone.date)}"`
+        : ` tabindex="0" role="button" aria-label="${escUi(`${item.milestone.date} · ${officeText(item.milestone.office)} · ${item.milestone.title}`)}"`;
       const origItem = items.find((x) => x.id === item.id);
       const itemAnchor = anchorForDeadlineItem({
         id: item.id,
@@ -709,9 +709,9 @@ export function buildTimelineRenderParts(
           `<g class="pf-tl-item${isCustom ? " draggable" : ""}${isDraggingMarker ? " dragging" : ""}${pinned ? " pinned" : ""}" data-act="tl-pin" data-v="${pinned ? "" : esc(item.id)}" data-item-id="${esc(item.id)}"${dragAttr}${a11yAttr}>
             ${isCustom ? `<rect x="${(item.x - 4).toFixed(1)}" y="${(y - 12).toFixed(1)}" width="${(item.spanWidth + 16).toFixed(1)}" height="24" fill="transparent"/>` : ""}
             <rect x="${item.x.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="${item.spanWidth.toFixed(1)}" height="14" rx="4" fill="${color}" opacity="0.88"/>
-            <text x="${labelX.toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text${item.labelInsideBar ? " inside" : ""}">${esc(item.barLabel ?? item.shortTitle)}</text>
+            <text x="${labelX.toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text${item.labelInsideBar ? " inside" : ""}">${escUi(item.barLabel ?? item.shortTitle)}</text>
             ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${badgeX.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="#0f766e"/><text x="${(badgeX + 9).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
-            <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${esc(item.milestone.title)}${isCustom ? ". Drag horizontally or use Left/Right arrows to move" : ""}</title>
+            <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${escUi(item.milestone.title)}${isCustom ? ". Drag horizontally or use Left/Right arrows to move" : ""}</title>
           </g>`,
         );
       } else {
@@ -722,9 +722,9 @@ export function buildTimelineRenderParts(
           `<g class="pf-tl-item${isCustom ? " draggable" : ""}${isDraggingMarker ? " dragging" : ""}${pinned ? " pinned" : ""}" data-act="tl-pin" data-v="${pinned ? "" : esc(item.id)}" data-item-id="${esc(item.id)}"${dragAttr}${a11yAttr}>
             <rect x="${(item.x - 10).toFixed(1)}" y="${(y - 12).toFixed(1)}" width="${hitW.toFixed(1)}" height="24" fill="transparent"/>
             <circle cx="${item.x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCustom ? 6 : 5}" fill="${color}" stroke="#fff" stroke-width="1.3"/>
-            <text x="${(item.x + 10).toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text">${esc(labelText)}</text>
+            <text x="${(item.x + 10).toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text">${escUi(labelText)}</text>
             ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${badgeX.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="#0f766e"/><text x="${(badgeX + 9).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
-            <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${esc(item.milestone.title)}${isCustom ? ". Drag horizontally or use Left/Right arrows to move" : ""}</title>
+            <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${escUi(item.milestone.title)}${isCustom ? ". Drag horizontally or use Left/Right arrows to move" : ""}</title>
           </g>`,
         );
       }
@@ -745,7 +745,7 @@ export function buildTimelineRenderParts(
         ${connector}
         <rect x="${pc.pillX.toFixed(1)}" y="${pc.pillY.toFixed(1)}" width="${pc.pillW.toFixed(1)}" height="16" rx="8" fill="${pc.fill}"/>
         <text x="${pillCenterX.toFixed(1)}" y="${(pc.pillY + 11.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="10" font-weight="600">${esc(c.office)} !</text>
-        <title>${esc(`${c.office} (${c.cliffDate}): ${c.summary}`)}</title>
+        <title>${escUi(`${c.office} (${c.cliffDate}): ${c.summary}`)}</title>
       </g>`,
     );
   }
@@ -806,7 +806,7 @@ export function buildTimelineRenderParts(
       : ` tabindex="0" role="button" aria-label="${esc(`${guide.milestone.title} (${activeDay})`)}"`;
 
     svgParts.push(
-      `<g class="pf-tl-handle${key ? " draggable" : ""}${isDragging ? " dragging" : ""}${pinned ? " pinned" : ""}" ${key ? `data-drag-key="${esc(key)}"` : ""} data-item-id="${esc(guide.id)}" data-pill-lane="${guide.pillLane}" data-act="tl-pin" data-v="${pinned ? "" : esc(guide.id)}"${handleA11y}>
+      `<g class="pf-tl-handle${key ? " draggable" : ""}${isDragging ? " dragging" : ""}${pinned ? " pinned" : ""}" ${key ? `data-drag-key="${esc(key)}"` : ""}${key === "pctFiling" ? ' data-demo="timeline-handle-pct"' : ""} data-item-id="${esc(guide.id)}" data-pill-lane="${guide.pillLane}" data-act="tl-pin" data-v="${pinned ? "" : esc(guide.id)}"${handleA11y}>
         <line x1="${guide.x.toFixed(1)}" y1="${dlY}" x2="${guide.x.toFixed(1)}" y2="${isDragging ? H : y}" stroke="${starColor}" stroke-width="${isDragging ? "1.8" : "1.2"}" ${isDragging ? 'stroke-dasharray="4 2"' : ""} opacity="${isDragging ? "0.75" : "0.45"}"/>
         <rect x="${(pillX - 4).toFixed(1)}" y="${(y - 13).toFixed(1)}" width="${(pillWidth + 8).toFixed(1)}" height="26" rx="12" fill="transparent" class="pf-tl-hit-target"/>
         <rect x="${pillX.toFixed(1)}" y="${(y - 10).toFixed(1)}" width="${pillWidth.toFixed(1)}" height="20" rx="10" class="pf-tl-handle-pill"/>
@@ -829,9 +829,9 @@ export function buildTimelineRenderParts(
         const previewNotes = noteList.length
           ? `<div class="pf-small pf-gap">${noteList.slice(0, 2).map((n) => `<div><span class="pf-pill${n.visibility === "private" ? " warn" : ""}">${esc(n.status)}</span> ${esc(n.body)}</div>`).join("")}</div>`
           : "";
-        return `<div class="pf-panel pf-small" data-testid="timeline-inspector"><div class="pf-row pf-between pf-wrap"><strong>${esc(pinnedItem.title)}</strong><span class="pf-row">${badge}<button type="button" class="pf-linkbtn" data-act="tl-pin" data-v="">Close</button></span></div>
+        return `<div class="pf-panel pf-small" data-testid="timeline-inspector"><div class="pf-row pf-between pf-wrap"><strong>${escUi(pinnedItem.title)}</strong><span class="pf-row">${badge}<button type="button" class="pf-linkbtn" data-act="tl-pin" data-v="">Close</button></span></div>
           <div>${esc(prettyDate(pinnedItem.date))}${pinnedItem.end ? ` to ${esc(prettyDate(pinnedItem.end))}` : ""} · ${esc(relativeLabel(pinnedItem.date, ctx.asOf))} · ${esc(pinnedItem.office === "USER" || pinnedItem.office === "NOTE" ? officeText(pinnedItem.office) : officeName(ctx.cat, pinnedItem.office))}</div>
-          ${pinnedItem.detail ? `<div class="pf-muted">${esc(pinnedItem.detail)}</div>` : ""}${pinnedItem.fee ? `<div>Est. official fee: ${esc(pinnedItem.fee)}</div>` : ""}
+          ${pinnedItem.detail ? `<div class="pf-muted">${escUi(pinnedItem.detail)}</div>` : ""}${pinnedItem.fee ? `<div>Est. official fee: ${esc(pinnedItem.fee)}</div>` : ""}
           ${pinnedItem.citation ? `<div>Citation: ${esc(pinnedItem.citation)}</div>` : ""}${previewNotes}</div>`;
       })()
     : "";
@@ -1096,7 +1096,7 @@ export function mountTimelineCanvas(root: HTMLElement, cb: TimelineMountCallback
 
   const onPointerDown = (ev: PointerEvent) => {
     if (ev.button !== 0 && ev.pointerType === "mouse") return;
-    // Track a single primary pointerId during drag/pan; ignore secondary touches.
+    // T17: Track a single primary pointerId during drag/pan; ignore secondary touches.
     if (gesture) return;
     const el = ev.target as Element | null;
     const dragTarget = el?.closest<SVGGElement>("[data-drag-key], [data-drag-marker]");
@@ -1227,7 +1227,7 @@ export function mountTimelineCanvas(root: HTMLElement, cb: TimelineMountCallback
       suppressClickUntil = Date.now() + 250;
     }
     if (cancelled) {
-      // Restore pre-drag state cleanly on pointercancel (never commit cancelled marker position).
+      // T14 & T17: Restore pre-drag state cleanly on pointercancel (never commit cancelled marker position).
       cb.onFreezeLayout?.(undefined);
       if (g.kind === "marker" && g.moved) {
         cb.onMarkerDragCancel?.(g.id);

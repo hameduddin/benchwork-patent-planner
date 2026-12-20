@@ -1,4 +1,5 @@
-// Shapes of the engine's inputs and reports as the UI uses them (see src/engine/types.ts).
+// Shapes of the engine's inputs and reports as the page uses them. They mirror
+// the Swift types' JSON (see src/tools/patent-planner/engine), kept loose on purpose.
 
 export type Stage = "firstFiling" | "nationalPhase" | "examination" | "grant" | "maintenance" | "postGrantRemedy";
 export type Route = "direct" | "pctNationalPhase";

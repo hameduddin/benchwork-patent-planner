@@ -1,4 +1,5 @@
-// Fee-line event dates taken from the deadline engine's milestones, so `planUnified` and `computeProjectDeadlines` agree.
+// Fee-line event dates taken from the deadline engine's milestones, so `planUnified` and `computeProjectDeadlines`
+// agree. Port of PTFees Impl/PlannerMilestoneDatesImpl.swift.
 
 import { evaluateDeadlineRules } from "./deadlineRules.ts";
 import { FeeTrigger } from "./feeEngine.ts";
@@ -81,13 +82,13 @@ export function plannerOfficeEventDates(args: {
     }
   } else if (entry !== undefined) {
     // PCT offices without a separate delayed examination-request rule anchor examination fees to PCT NPE
-    // rather than silently falling back to `asOf` (today).
+    // rather than silently falling back to `asOf` (today) (N8).
     byTrigger[FeeTrigger.examinationRequest] = entry.date;
     if (entry.calendarHorizon !== undefined) {
       horizons[FeeTrigger.examinationRequest] = entry.calendarHorizon;
     }
   } else if (args.hasDeadlineRules && filing !== undefined) {
-    // Direct offices evaluated with deadline rules that lack a delayed exam-request rule anchor to filing date.
+    // Direct offices evaluated with deadline rules that lack a delayed exam-request rule anchor to filing date (N8).
     byTrigger[FeeTrigger.examinationRequest] = filing;
   }
   if (args.grantDate !== undefined) {

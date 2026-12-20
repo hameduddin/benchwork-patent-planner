@@ -1,17 +1,16 @@
-// Project Deadlines tab:
+// Project Deadlines tab, mirroring the desktop app's ProjectDeadlinesView:
 // filters, banners, EPO fork summary and the Timeline / Compact / List views.
 
 import { allowsUnitaryPatent, detectDateAnomalies, timelineMilestoneID, type ProjectDateKey } from "../engine/index.ts";
 import { minorUnitsPerMajor } from "../engine/fx.ts";
-import { officeLabel, officeName, type Ctx } from "./ctx.ts";
+import { officeLabel, type Ctx } from "./ctx.ts";
 import { addMonths, isDate, prettyDate, relativeLabel } from "./dates.ts";
-import { esc, link, seg } from "./html.ts";
+import { cleanUiText, esc, escUi, link, seg } from "./html.ts";
 import { formatMinor } from "./money.ts";
 import { DEADLINE_TYPES, activeOffices, directFilingDate, filingDate, grantDate, pctActive, pctFilingDate, priorityDate, type State } from "./state.ts";
 import type { Milestone } from "./types.ts";
 import {
   anchorForDeadlineItem,
-  renderAnnotationsBar,
   renderNoteBadge,
 } from "./annotations.ts";
 import { renderMapCard } from "./map.ts";
@@ -38,7 +37,7 @@ export interface Item {
   m?: Milestone;
 }
 
-/** Normalizes "patent counsel" phrasing to role-neutral wording at the UI presentation layer. */
+/** Replaces legacy "patent counsel" phrasing at the UI presentation layer while preserving engine parity. */
 export function roleNeutralDeadlinesText(text: string): string {
   return text
     .replace(/\b(?:a\s+)?qualified patent counsel\b/gi, "a qualified patent professional")
@@ -106,7 +105,7 @@ export function allItems(ctx: Ctx): Item[] {
       m,
     });
   }
-  // Surface actionable forward disclosure grace-period deadlines in List, Compact, and Timeline views
+  // H12: Surface actionable forward disclosure grace-period deadlines in List, Compact, and Timeline views
   // with full span from disclosureDate -> deadlineDate (never ending early at Today).
   if (s.disclosure.on && isDate(s.disclosure.value) && dl?.graceAlerts?.length) {
     for (const a of dl.graceAlerts) {
@@ -132,7 +131,7 @@ export function allItems(ctx: Ctx): Item[] {
       });
     }
   }
-  // Synthesize 20-year statutory patent expiry estimate only if the engine didn't already emit native `termExpiry` milestones.
+  // Section 7 #7: Synthesize 20-year statutory patent expiry estimate only if the engine didn't already emit native `termExpiry` milestones.
   const baseFiling = filingDate(s);
   if (baseFiling && isDate(baseFiling) && !items.some((it) => it.id === "expiry.20y" || it.category === "termExpiry")) {
     const expiryDate = addMonths(baseFiling, 240);
@@ -225,7 +224,7 @@ function filters(ctx: Ctx): string {
       </div>
       ${existingMarkersList}
     </div></details>
-    <span class="pf-right pf-row pf-wrap"><button type="button" class="pf-info-btn" data-act="grace-open" title="Reference: grace periods for disclosures made before filing, by office"><span aria-hidden="true">ⓘ</span> Grace periods</button>${seg("dl-view", [["timeline", "Timeline"], ["compact", "Compact"], ["list", "List"]], s.dlView)}</span>
+    <span class="pf-right pf-row pf-wrap"><button type="button" class="pf-info-btn" data-act="grace-open" data-demo="btn-grace-periods" title="Reference: grace periods for disclosures made before filing, by office"><span aria-hidden="true">ⓘ</span> Grace periods</button><div class="pf-seg" role="group" aria-label="Deadline view">${([["timeline", "Timeline"], ["compact", "Compact"], ["list", "List"]] as const).map(([v, l]) => `<button type="button" data-act="dl-view" data-v="${v}"${v === "list" ? ' data-demo="view-list"' : ""} class="${v === s.dlView ? "on" : ""}" aria-pressed="${v === s.dlView}">${l}</button>`).join("")}</div></span>
   </div>`;
 }
 
@@ -292,11 +291,11 @@ function renderDisclosureSummaryTop(ctx: Ctx): string {
     );
   }
   const pillsHtml = `<div class="pf-row pf-wrap">
-      ${usable.map((a) => `<span class="pf-pill grace-${esc(a.severity)}" title="${esc(roleNeutralDeadlinesText(a.warning))}">${esc(a.office)} · file by ${esc(prettyDate(a.deadlineDate))}${a.isExpired ? " (expired)" : ""}</span>`).join("")}
-      ${strict.map((a) => `<span class="pf-pill grace-narrowExceptions" title="${esc(roleNeutralDeadlinesText(a.warning))}">${esc(a.office)} · strict novelty (no general grace)</span>`).join("")}
+      ${usable.map((a) => `<span class="pf-pill grace-${esc(a.severity)}" title="${escUi(roleNeutralDeadlinesText(a.warning))}">${esc(a.office)} · file by ${esc(prettyDate(a.deadlineDate))}${a.isExpired ? " (expired)" : ""}</span>`).join("")}
+      ${strict.map((a) => `<span class="pf-pill grace-narrowExceptions" title="${escUi(roleNeutralDeadlinesText(a.warning))}">${esc(a.office)} · strict novelty (no general grace)</span>`).join("")}
     </div>`;
-  const detailsList = `<ul class="pf-small">${dl.graceAlerts.map((a) => `<li><strong>${esc(a.office)}</strong>: ${esc(dedupeOfficePrefix(a.office, roleNeutralDeadlinesText(a.warning)))}</li>`).join("")}</ul>`;
-  // Keep disclosure callout compact on phones even with 57+ offices by collapsing per-office details.
+  const detailsList = `<ul class="pf-small">${dl.graceAlerts.map((a) => `<li><strong>${esc(a.office)}</strong>: ${escUi(dedupeOfficePrefix(a.office, roleNeutralDeadlinesText(a.warning)))}</li>`).join("")}</ul>`;
+  // T7: Keep disclosure callout compact on phones even with 57+ offices by collapsing per-office details.
   const detailBlock = compact
     ? `<details class="pf-nested" data-section="disclosureDetails"${s.open.disclosureDetails ? " open" : ""}>
         <summary class="pf-small">Show office-by-office disclosure details (${dl.graceAlerts.length} offices: ${usable.length} with grace window, ${strict.length} strict novelty)</summary>
@@ -304,9 +303,9 @@ function renderDisclosureSummaryTop(ctx: Ctx): string {
         ${detailsList}
       </details>`
     : `${pillsHtml}${detailsList}`;
-  return `<div class="pf-callout error" role="alert" data-testid="disclosure-answer-callout">
+  return `<div class="pf-callout error" role="alert" data-testid="disclosure-answer-callout" data-demo="disclosure-banner">
     <div class="pf-strong">Public disclosure impact (${esc(prettyDate(s.disclosure.value))})</div>
-    <p class="pf-small" style="margin:0.25rem 0">${esc(headlineParts.join(". "))}.</p>
+    <p class="pf-small pf-gap">${escUi(headlineParts.join(". "))}.</p>
     ${detailBlock}
     <button type="button" class="pf-info-btn" data-act="grace-open"><span aria-hidden="true">ⓘ</span> Grace period details</button>
   </div>`;
@@ -319,10 +318,10 @@ function banners(ctx: Ctx, shown: number, total: number): string {
   const anomalies = [...new Set([...(dl.dateAnomalies ?? []), ...activeDateAnomalies(s)])];
   if (anomalies.length) {
     out += `<div class="pf-callout error" role="alert" data-testid="date-anomaly-banner"><div class="pf-strong">Date order issue detected</div>
-      <ul class="pf-small">${anomalies.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
+      <ul class="pf-small">${anomalies.map((w) => `<li>${escUi(w)}</li>`).join("")}</ul>
       <div class="pf-small">Check your Filing, Priority, and Grant dates in the sidebar. Dates derived from an inverted order may be invalid.</div></div>`;
   }
-  if (dl.counselNotice) out += `<div class="pf-callout info pf-small">${esc(roleNeutralDeadlinesText(dl.counselNotice))}</div>`;
+  if (dl.counselNotice) out += `<div class="pf-callout info pf-small">${escUi(roleNeutralDeadlinesText(dl.counselNotice))}</div>`;
   const upAllowed = allowsUnitaryPatent(grantDate(s));
   const unverified = [...new Set((dl.unverifiedScheduleWarnings ?? []).filter(
     (w) => !(!upAllowed && /^EP-UP\b/.test(w)),
@@ -331,26 +330,26 @@ function banners(ctx: Ctx, shown: number, total: number): string {
     const offices = [...new Set(unverified.map((w) => w.split(" ")[0]))].sort();
     out += `<details class="pf-callout warn pf-small pf-nested" data-section="dlUnverified"${s.open.dlUnverified ? " open" : ""}>
       <summary><strong>Unverified schedules (${offices.length}):</strong> ${esc(offices.join(", "))}. Bundled schedules are unverified by default; confirm against each office’s official schedule.</summary>
-      <ul>${unverified.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
+      <ul>${unverified.map((w) => `<li>${escUi(w)}</li>`).join("")}</ul>
     </details>`;
   }
   if (dl.holidayNotices?.length) {
     const uniqueHol = [...new Set(dl.holidayNotices)];
     out += `<div class="pf-callout warn pf-small"><div class="pf-strong">Holiday calendar horizon</div><ul>${uniqueHol
-      .map((n) => `<li>${esc(n)}</li>`)
+      .map((n) => `<li>${escUi(n)}</li>`)
       .join("")}</ul></div>`;
   }
   if (dl.routeNotes.length) {
     const uniqueRouteNotes = [...new Set(dl.routeNotes)];
     const route = dl.filingRoute === "pctNationalPhase" ? "PCT National Phase" : "Direct Filing";
-    out += `<div class="pf-callout info"><div class="pf-strong pf-small">${route}${dl.pctISA ? ` · ISA/${esc(dl.pctISA)}` : ""}</div><ul>${uniqueRouteNotes.map((n) => `<li${WARN_NOTE_RE.test(n) ? ' class="warn"' : ""}>${esc(n)}</li>`).join("")}</ul></div>`;
+    out += `<div class="pf-callout info"><div class="pf-strong pf-small">${route}${dl.pctISA ? ` · ISA/${esc(dl.pctISA)}` : ""}</div><ul>${uniqueRouteNotes.map((n) => `<li${WARN_NOTE_RE.test(n) ? ' class="warn"' : ""}>${escUi(n)}</li>`).join("")}</ul></div>`;
   }
   const pa = dl.priorityRestorationAlerts as unknown as { office: string; severity: string; message: string; cutoffDate: string; sourceURL: string; sourceLabel: string; standard: string }[];
   if (pa.length) {
     const expired = pa.some((a) => a.severity === "expired");
-    out += `<div class="pf-callout ${expired ? "error" : "warn"}"><div class="pf-strong">${expired ? "Priority Period Alert: Expired or Restoration Required" : "Priority Restoration Must Be Requested (12–14 Month Window)"}</div>
+    out += `<div class="pf-callout ${expired ? "error" : "warn"}"${expired ? ' role="alert"' : ""}><div class="pf-strong">${expired ? "Priority Period Alert: Expired or Restoration Required" : "Priority Restoration Must Be Requested (12–14 Month Window)"}</div>
       <div class="pf-small pf-muted">Restoration of priority is not automatic: it must be formally requested, normally within 2 months of the 12-month deadline, and satisfy the office’s standard.</div>
-      <ul class="pf-small">${pa.map((a) => `<li><strong>${esc(a.office)}</strong>: ${esc(dedupeOfficePrefix(a.office, roleNeutralDeadlinesText(a.message)))} · Standard: ${esc(a.standard)} · Cutoff: ${esc(prettyDate(a.cutoffDate))} · ${link(a.sourceURL, a.sourceLabel)}</li>`).join("")}</ul></div>`;
+      <ul class="pf-small">${pa.map((a) => `<li><strong>${esc(a.office)}</strong>: ${escUi(dedupeOfficePrefix(a.office, roleNeutralDeadlinesText(a.message)))} · Standard: ${esc(a.standard)} · Cutoff: ${esc(prettyDate(a.cutoffDate))} · ${link(a.sourceURL, a.sourceLabel)}</li>`).join("")}</ul></div>`;
   }
   if (shown < total) out += `<div class="pf-muted pf-small">Showing ${shown} of ${total} items matching the active Types, Offices, Phases, and Years filters. <button type="button" class="pf-linkbtn" data-act="dl-show-all">Show All</button></div>`;
   return out;
@@ -373,7 +372,7 @@ function epFork(ctx: Ctx): string {
         <div class="pf-small">20-year renewals: ${f.classicCumulative20YearEUR !== undefined ? formatMinor(f.classicCumulative20YearEUR, "EUR", 100) : "-"}${conv(f.classicCumulative20YearConverted)}</div>
         <div class="pf-muted pf-small">Selected: ${esc(f.selectedClassicStates.join(", ") || "-")}</div>${f.classicGuideURL ? link(f.classicGuideURL, f.classicGuideLabel ?? "National validation guide") : ""}</div>
     </div>
-    ${f.notes.length ? `<ul class="pf-small">${f.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    ${f.notes.length ? `<ul class="pf-small">${f.notes.map((n) => `<li>${escUi(n)}</li>`).join("")}</ul>` : ""}
   </details>`;
 }
 
@@ -389,9 +388,9 @@ function categoryPill(category: string, color?: string): string {
 
 function sourceLine(i: Item): string {
   const parts: string[] = [];
-  if (i.sourceURL) parts.push(link(i.sourceURL, i.sourceLabel ?? "Source"));
-  else if (i.citation) parts.push(esc(i.citation));
-  if (i.manualSource) parts.push(esc(i.manualSource));
+  if (i.sourceURL) parts.push(link(i.sourceURL, cleanUiText(i.sourceLabel ?? "Source")));
+  else if (i.citation) parts.push(escUi(i.citation));
+  if (i.manualSource) parts.push(escUi(i.manualSource));
   return parts.join(" · ");
 }
 
@@ -402,7 +401,7 @@ function renderNextDeadlineCard(ctx: Ctx, items: Item[]): string {
   return `<section class="pf-callout info pf-next-deadline" data-testid="next-deadline-card">
     <div class="pf-row pf-between pf-wrap">
       <span><span class="pf-tag">Next upcoming deadline</span> <strong>${esc(prettyDate(next.date))}</strong> <span class="pf-muted pf-small">(${esc(relativeLabel(next.date, ctx.asOf))})</span></span>
-      <span class="pf-strong">${esc(officeText(next.office))} · ${esc(next.title)}</span>
+      <span class="pf-strong">${escUi(officeText(next.office))} · ${escUi(next.title)}</span>
       ${next.fee ? `<span class="pf-small pf-strong">${feeHTML(next.fee)}</span>` : ""}
     </div>
   </section>`;
@@ -413,7 +412,7 @@ function renderDeadlineTableRows(ctx: Ctx, list: Item[]): string {
     .map(
       (i) => `<tr class="${i.pastDue ? "past" : ""}"><td class="nowrap pf-dl-date" data-col="date">${esc(prettyDate(i.date))}${i.end && i.end !== i.date ? `<div class="pf-muted pf-small">to ${esc(prettyDate(i.end))}</div>` : ""}<div class="pf-muted pf-small">${esc(relativeLabel(i.date, ctx.asOf))}</div></td>
       <td class="pf-dl-office" data-col="office">${esc(officeText(i.office))}</td><td class="pf-dl-cat" data-col="category">${categoryPill(i.category, i.color)}</td>
-      <td class="pf-dl-milestone" data-col="milestone"><div><strong>${esc(i.title)}</strong>${i.ambiguous ? ` <span class="pf-pill warn" title="${esc(i.ambiguous)}">Ambiguous / Fact-Dependent</span>` : ""} ${renderNoteBadge(ctx.s.annotations, anchorForDeadlineItem(i), `${officeText(i.office)} · ${i.title}`, "pf-note-badge-sm")}${i.office === "NOTE" ? ` <button type="button" class="pf-linkbtn" data-act="marker-edit" data-v="${esc(i.id)}">Edit</button> <button type="button" class="pf-linkbtn" data-act="marker-delete" data-v="${esc(i.id)}">Delete</button>` : ""}</div>${i.detail ? `<div class="pf-muted pf-small">${esc(i.detail)}</div>` : ""}<div class="pf-small">${sourceLine(i)}</div>${i.holiday ? `<div class="pf-hol">${esc(i.holiday)}</div>` : ""}</td>
+      <td class="pf-dl-milestone" data-col="milestone"><div><strong>${escUi(i.title)}</strong>${i.ambiguous ? ` <span class="pf-pill warn" title="${escUi(i.ambiguous)}">Ambiguous / Fact-Dependent</span>` : ""} ${renderNoteBadge(ctx.s.annotations, anchorForDeadlineItem(i), cleanUiText(`${officeText(i.office)} · ${i.title}`), "pf-note-badge-sm")}${i.office === "NOTE" ? ` <button type="button" class="pf-linkbtn" data-act="marker-edit" data-v="${esc(i.id)}">Edit</button> <button type="button" class="pf-linkbtn" data-act="marker-delete" data-v="${esc(i.id)}">Delete</button>` : ""}</div>${i.detail ? `<div class="pf-muted pf-small">${escUi(i.detail)}</div>` : ""}<div class="pf-small">${sourceLine(i)}</div>${i.holiday ? `<div class="pf-hol">${escUi(i.holiday)}</div>` : ""}</td>
       <td class="r pf-fee pf-dl-fee" data-col="fee">${feeHTML(i.fee)}</td></tr>`
     )
     .join("");
@@ -440,7 +439,7 @@ function listView(ctx: Ctx, items: Item[]): string {
   ${remedies.length ? `<details class="pf-nested"><summary>Practice-Manual Remedies &amp; Post-Grant Procedures (${remedies.length})</summary><ul class="pf-small">${remedies
     .map((r) => {
       const x = r as unknown as { office: string; title: string; summary: string; clarity: string; manualSource: string; sourceURL: string; citation: string };
-      return `<li><strong>${esc(x.office)}</strong> ${esc(x.title)}${x.clarity === "conditionalOrAmbiguous" ? ' <span class="pf-pill warn">Professional Review Critical</span>' : ""}<div class="pf-muted">${esc(roleNeutralDeadlinesText(x.summary))}</div><div>${link(x.sourceURL, x.manualSource || x.citation)}</div></li>`;
+      return `<li><strong>${esc(x.office)}</strong> ${escUi(x.title)}${x.clarity === "conditionalOrAmbiguous" ? ' <span class="pf-pill warn">Professional Review Critical</span>' : ""}<div class="pf-muted">${escUi(roleNeutralDeadlinesText(x.summary))}</div><div>${link(x.sourceURL, cleanUiText(x.manualSource || x.citation))}</div></li>`;
     })
     .join("")}</ul></details>` : ""}`;
 }
@@ -459,7 +458,7 @@ function compactView(ctx: Ctx, items: Item[]): string {
         ([y, group]) => `<section class="pf-panel"><div class="pf-strong">${esc(y)} (${group.length} item${group.length === 1 ? "" : "s"})</div>
         ${group
           .map(
-            (i) => `<div class="pf-compact ${i.pastDue ? "past" : ""}"><div class="pf-compact-date"><div class="nowrap">${esc(prettyDate(i.date))}</div><div class="pf-muted pf-small">${esc(relativeLabel(i.date, ctx.asOf))}</div></div><span class="pf-strong">${esc(officeText(i.office))}</span>${categoryPill(i.category, i.color)}<span>${esc(i.title)}${i.ambiguous ? ` <span title="Ambiguous or fact-dependent" aria-label="Ambiguous or fact-dependent">⚠</span>` : ""} ${renderNoteBadge(ctx.s.annotations, anchorForDeadlineItem(i), `${officeText(i.office)} · ${i.title}`, "pf-note-badge-sm")}${i.office === "NOTE" ? ` <button type="button" class="pf-linkbtn" data-act="marker-edit" data-v="${esc(i.id)}">Edit</button> <button type="button" class="pf-linkbtn" data-act="marker-delete" data-v="${esc(i.id)}">Delete</button>` : ""}</span><span class="pf-small">${sourceLine(i)}</span><span class="r pf-fee">${feeHTML(i.fee)}</span></div>`
+            (i) => `<div class="pf-compact ${i.pastDue ? "past" : ""}"><div class="pf-compact-date"><div class="nowrap">${esc(prettyDate(i.date))}</div><div class="pf-muted pf-small">${esc(relativeLabel(i.date, ctx.asOf))}</div></div><span class="pf-strong">${esc(officeText(i.office))}</span>${categoryPill(i.category, i.color)}<span>${escUi(i.title)}${i.ambiguous ? ` <span title="Ambiguous or fact-dependent" aria-label="Ambiguous or fact-dependent">⚠</span>` : ""} ${renderNoteBadge(ctx.s.annotations, anchorForDeadlineItem(i), cleanUiText(`${officeText(i.office)} · ${i.title}`), "pf-note-badge-sm")}${i.office === "NOTE" ? ` <button type="button" class="pf-linkbtn" data-act="marker-edit" data-v="${esc(i.id)}">Edit</button> <button type="button" class="pf-linkbtn" data-act="marker-delete" data-v="${esc(i.id)}">Delete</button>` : ""}</span><span class="pf-small">${sourceLine(i)}</span><span class="r pf-fee">${feeHTML(i.fee)}</span></div>`
           )
           .join("")}</section>`
       )
@@ -480,14 +479,13 @@ function timelineView(ctx: Ctx, items: Item[]): string {
 export function renderDeadlines(ctx: Ctx): string {
   const { dl, dlError, s } = ctx;
   const head = `<div class="pf-row pf-between pf-wrap"><h2 class="pf-h2">Project Deadlines</h2>${renderNoteBadge(s.annotations, "general:plan", "General Plan")}</div>`;
-  const notesBar = renderAnnotationsBar(s, ctx.shareSafeExport ?? true, ctx.notesBarFeedback);
   const map = renderMapCard(ctx, "timeline");
-  if (!activeOffices(s).length) return head + notesBar + map + `<p class="pf-empty">Select at least one active jurisdiction in the Settings sidebar.</p>`;
-  if (dlError) return head + notesBar + map + `<div class="pf-callout error">${esc(dlError)}</div>`;
-  if (!dl) return head + notesBar + `<p class="pf-empty">Calculating…</p>`;
+  if (!activeOffices(s).length) return head + map + `<p class="pf-empty">Select at least one active jurisdiction in Plan Settings (or pick a starter scenario above).</p>`;
+  if (dlError) return head + map + `<div class="pf-callout error" role="alert">${escUi(dlError)}</div>`;
+  if (!dl) return head + map + `<p class="pf-empty">Calculating…</p>`;
   const { items, total } = visibleItems(ctx);
   const body = s.dlView === "timeline" ? timelineView(ctx, items) : s.dlView === "compact" ? compactView(ctx, items) : listView(ctx, items);
-  return `${head}${renderDisclosureSummaryTop(ctx)}${notesBar}${filters(ctx)}${map}${banners(ctx, items.length, total)}${epFork(ctx)}${body}<p class="pf-muted pf-small">Calculated dates are planning estimates, not legal advice. Confirm every deadline with the patent office and with a qualified patent professional before relying on it.</p>`;
+  return `${head}${renderDisclosureSummaryTop(ctx)}${filters(ctx)}${banners(ctx, items.length, total)}${epFork(ctx)}${body}${map}<p class="pf-muted pf-small">Calculated dates are planning estimates, not legal advice. Confirm every deadline with the patent office and with a qualified patent professional before relying on it.</p>`;
 }
 
 export function renderGrace(ctx: Ctx): string {
@@ -513,12 +511,12 @@ export function renderGrace(ctx: Ctx): string {
       .map((r) => {
         const list = (v: unknown) =>
           Array.isArray(v) && v.length
-            ? `<ul>${v.map((x) => `<li>${esc(roleNeutralDeadlinesText(String(x)))}</li>`).join("")}</ul>`
+            ? `<ul>${v.map((x) => `<li>${escUi(roleNeutralDeadlinesText(String(x)))}</li>`).join("")}</ul>`
             : "";
-        return `<section class="pf-panel pf-small"><div class="pf-row pf-between"><strong>${esc(r.office)} · ${esc(r.name)}</strong><span class="pf-pill grace-${esc(r.category)}">${esc(r.months)} months from ${esc(r.anchor)}</span></div>
-          <p>${esc(roleNeutralDeadlinesText(String(r.summary ?? "")))}</p>${list(r.coveredDisclosures) ? `<div class="pf-strong">Covered Disclosure Types</div>${list(r.coveredDisclosures)}` : ""}
+        return `<section class="pf-panel pf-small"><div class="pf-row pf-between"><strong>${esc(r.office)} · ${escUi(r.name)}</strong><span class="pf-pill grace-${esc(r.category)}">${esc(r.months)} months from ${esc(r.anchor)}</span></div>
+          <p>${escUi(roleNeutralDeadlinesText(String(r.summary ?? "")))}</p>${list(r.coveredDisclosures) ? `<div class="pf-strong">Covered Disclosure Types</div>${list(r.coveredDisclosures)}` : ""}
           ${list(r.excludedOrRisks) ? `<div class="pf-strong">Not Covered / Key Risks</div>${list(r.excludedOrRisks)}` : ""}
-          <div>Declaration required: ${r.declarationRequired ? "Yes" : "No"}</div>${r.notes ? `<div class="pf-muted">${esc(roleNeutralDeadlinesText(String(r.notes)))}</div>` : ""}
+          <div>Declaration required: ${r.declarationRequired ? "Yes" : "No"}</div>${r.notes ? `<div class="pf-muted">${escUi(roleNeutralDeadlinesText(String(r.notes)))}</div>` : ""}
           <div>${link(String(r.sourceURL ?? ""), String(r.citation ?? "Source"))} · As of ${esc(prettyDate(String(r.asOf ?? "")))}</div></section>`;
       })
       .join("") || `<p class="pf-muted">No grace-period rules match.</p>`}`;

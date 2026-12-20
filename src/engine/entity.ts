@@ -1,4 +1,6 @@
 // Entity tiers, lifecycle-stage helpers and renewal year numbers.
+// Ports UnifiedEntityTier.resolve (Interface/ProjectDeadlines.swift), FeeLifecycleStage (Interface/FeeLifecycleStage.swift)
+// and ProjectDeadlinesImpl.yearNumber (Impl/ProjectDeadlinesCalendarImpl.swift).
 
 import type { FeeLifecycleStage, FeePhase, ProjectMilestoneCategory, RenewalStage, UnifiedEntityTier } from "./types.ts";
 

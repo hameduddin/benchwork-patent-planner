@@ -1,4 +1,5 @@
-// Unified multi-jurisdiction fee planner using the declarative fee-rules table.
+// Unified multi-jurisdiction fee planner. Port of PTFees Impl/UnifiedFeePlannerImpl.swift and
+// Impl/PlannerOfficeSpecsImpl.swift (the fee-rules-table path, which PTService always takes).
 
 import { computeSubtotals, optionalLines } from "./attorney.ts";
 import { isDate, patentYear } from "./dates.ts";

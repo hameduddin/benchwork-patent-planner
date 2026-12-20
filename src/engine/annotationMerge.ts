@@ -1,4 +1,5 @@
-// Pure deterministic 3-way annotation merger.
+// Pure deterministic 3-way annotation merger (Phase C3).
+// Port of PTService Impl/AnnotationMergerImpl.swift.
 // Guarantees: strict `.private` immunity, semantic (anchor, status, body) diffing,
 // `deletedIds` tombstone handling with `deleteVsEdit` protection, reply union-merge sorted by
 // `(createdAt, id)`, and deterministic `.keepBoth` IDs via pure-TS SHA-256.
@@ -264,7 +265,7 @@ export function applyAnnotationMerge(
     const loc = result[idx];
     // Strict `.private` immunity (cannot be overridden even by explicit resolution map).
     if (loc.visibility === "private") continue;
-    // If EITHER local or incoming side is `.private`, the merged note MUST stay `.private`.
+    // N2: If EITHER local or incoming side is `.private`, the merged note MUST stay `.private`.
     // (`loc.visibility === "private"` already returned above; preserve incoming `.private` too.)
     const mergedVisibility: PlanAnnotation["visibility"] =
       inc.visibility === "private" ? "private" : "shared";

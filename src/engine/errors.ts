@@ -1,4 +1,4 @@
-// Structured fee calculation errors and invalid-parameter error formatting.
+// FeeError (FeeEngine.swift) and the service's message formatting (ProjectDeadlinesServiceImpl.formatFeeError).
 
 export type FeeErrorKind =
   | "unknownEntity"
@@ -24,7 +24,7 @@ export class FeeError extends Error {
     this.detail = detail;
   }
 
-  /** Formatted validation error message for this error. */
+  /** The PTService `invalidParams` message for this error. */
   serviceMessage(): string {
     const d = this.detail;
     switch (this.kind) {
@@ -55,7 +55,7 @@ export class FeeError extends Error {
   }
 }
 
-/** Thrown when input parameters fail validation. */
+/** PTService `ServiceError.invalidParams`. */
 export class InvalidParamsError extends Error {
   constructor(message: string) {
     super(message);

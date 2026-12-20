@@ -1,4 +1,4 @@
-// Settings sidebar.
+// Settings sidebar, mirroring the desktop app's FeesSettingsSidebarView.
 
 import {
   epDisabledReason,
@@ -9,7 +9,8 @@ import {
 } from "../engine/index.ts";
 import { officeName, type Ctx } from "./ctx.ts";
 import { prettyDate } from "./dates.ts";
-import { card, checkbox, esc, link, seg } from "./html.ts";
+import { card, checkbox, esc, escUi, link, seg } from "./html.ts";
+import { formatMinor } from "./money.ts";
 import {
   ATTORNEY_CURRENCIES,
   CLOSED_PCT,
@@ -39,6 +40,17 @@ const EP_MODES: readonly EPMode[] = ["undecided", "up", "up_plus_validation", "c
 /** Open state of the date help notes; set from the page state before the sidebar renders. */
 let helpState: Record<string, unknown> = {};
 
+/** Renders a collapsible `<details>` card in Sidebar mode, or a non-collapsible `<section>` card in Fullscreen Settings mode. */
+function settingsCard(id: string, title: string, badge: string, open: unknown, isFull: boolean, body: string): string {
+  if (isFull) {
+    return `<section class="pf-card pf-card-static" data-section="${esc(id)}">
+      <div class="pf-card-static-head"><span>${esc(title)}</span><span class="pf-badge">${esc(badge)}</span></div>
+      <div class="pf-card-body">${body}</div>
+    </section>`;
+  }
+  return card(id, title, badge, open, body);
+}
+
 function dateRow(opts: {
   key: string;
   title: string;
@@ -47,29 +59,101 @@ function dateRow(opts: {
   value: string;
   locked?: string;
   extra?: string;
+  checkDemo?: string;
+  inputDemo?: string;
 }): string {
-  const { key, title, help, on, value, locked, extra = "" } = opts;
+  const { key, title, help, on, value, locked, extra = "", checkDemo = "", inputDemo = "" } = opts;
   const helpOpen = !!helpState[`help:${key}`];
   if (locked) {
     return `<div class="pf-daterow locked"><div class="pf-daterow-top"><label class="pf-check"><input type="checkbox" checked disabled aria-label="${esc(title)} (${esc(locked)})"/> <span>${esc(title)}</span></label></div><div class="pf-muted">${esc(locked)}</div></div>`;
   }
   return `<div class="pf-daterow">
     <div class="pf-daterow-top">
-      ${checkbox(`date-on`, on, esc(title), `data-k="${esc(key)}"`)}
+      ${checkbox(`date-on`, on, esc(title), `data-k="${esc(key)}"${checkDemo ? ` data-demo="${esc(checkDemo)}"` : ""}`)}
       <button type="button" class="pf-help" data-act="toggle-open" data-v="help:${esc(key)}" aria-expanded="${helpOpen}" aria-label="About ${esc(title)}">?</button>
     </div>
     ${helpOpen ? `<p class="pf-muted pf-small">${esc(help)}</p>` : ""}
-    ${on ? `<input type="date" class="pf-input" min="1900-01-01" max="2199-12-31" data-act="date-val" data-k="${esc(key)}" value="${esc(value)}" aria-label="${esc(title)}"/>` : `<div class="pf-muted">Not set (check to include)</div>`}
+    ${on ? `<input type="date" class="pf-input" min="1900-01-01" max="2199-12-31" data-act="date-val" data-k="${esc(key)}"${inputDemo ? ` data-demo="${esc(inputDemo)}"` : ""} value="${esc(value)}" aria-label="${esc(title)}"/>` : `<div class="pf-muted">Not set (check to include)</div>`}
     ${extra}
   </div>`;
 }
 
-function jurisdictions(ctx: Ctx): string {
+function epPostGrantPanel(ctx: Ctx): string {
+  const { s, cat } = ctx;
+  const active = activeOffices(s);
+  const epActive =
+    (active.includes("EP") || active.includes("EP-UP")) &&
+    (s.stages.includes("grant") || s.stages.includes("maintenance"));
+  if (!epActive) return "";
+  const g = ctx.epGuidance ?? epPathGuidanceFor(s, cat.epMembership, undefined, ctx.asOf);
+  const liveUP = unitaryPatentStates(cat.epMembership, grantDate(s));
+  const top = ["DE", "FR", "GB", "CH", "IT", "NL", "ES"];
+  const all = s.open.epAll ? cat.epcStates : top.filter((c) => cat.epcStates.includes(c));
+  const epHelpOpen = !!helpState["help:epPath"];
+  const showOmission = s.epMode === "up" && g.upOnlyOmissionNote !== undefined;
+  const isEarlyGrant = g.noUnitaryPatentNote !== undefined;
+  const preservedNote =
+    isEarlyGrant && (s.epMode === "up" || s.epMode === "up_plus_validation")
+      ? ` Your ${epGrantPathModeTitles[s.epMode]} choice is preserved if you move the grant date to 2023-06-01 or later.`
+      : "";
+  const noteText = isEarlyGrant
+    ? `${g.noUnitaryPatentNote}${preservedNote}`
+    : showOmission
+      ? g.upOnlyOmissionNote!
+      : s.epMode === "undecided" && g.undecidedPlansUnitaryPatent
+        ? "Listing EP-UP chooses the Unitary Patent directly (for grants on or after 2023-06-01; grants before 2023-06-01 rule it out). Choose UP + Validation to add non-UP states."
+        : g.guidanceNote;
+  const isWarnNote = isEarlyGrant || showOmission || (g.upStates.length === 0 && g.nonUPStates.length > 0);
+  const canOfferRecommended =
+    !isEarlyGrant &&
+    g.recommendedMode !== "undecided" &&
+    g.recommendedMode !== s.epMode &&
+    epGuidanceIsAllowed(g, g.recommendedMode);
+  return `<div class="pf-subpanel pf-ep-contextual" data-testid="ep-contextual-panel">
+    <div class="pf-daterow-top">
+      <div class="pf-row"><div class="pf-step">EPO Post-Grant Path</div><span class="pf-tag">EP</span></div>
+      <div class="pf-row">
+        ${s.mode === "fees" ? `<button type="button" class="pf-linkbtn pf-small nowrap" data-act="npe-open" data-v="ep">Compare &rarr;</button>` : ""}
+        <button type="button" class="pf-help" data-act="toggle-open" data-v="help:epPath" aria-expanded="${epHelpOpen}" aria-label="About EPO Post-Grant Path">?</button>
+      </div>
+    </div>
+    ${epHelpOpen ? `<div class="pf-muted pf-small">
+      <div><strong>Unitary Patent:</strong> one central EUR renewal covering participating EU states, including RO from 2024-09-01.</div>
+      <div><strong>UP + Validation:</strong> Unitary Patent for participating EU states plus classic validation for non-UP EPC states.</div>
+      <div><strong>Classic Validation:</strong> separate national validations and renewals in all chosen EPC states.</div>
+      <div><strong>Undecided:</strong> keeps pre-grant EP only when EP is listed alone; listing <code>EP-UP</code> chooses the Unitary Patent directly. Grants before 2023-06-01 rule out the Unitary Patent and plan classic validation instead.</div>
+    </div>` : ""}
+    <div class="pf-grid2">${EP_MODES.map((m) => {
+      const allowed = epGuidanceIsAllowed(g, m);
+      const disabledTip = epDisabledReason(m, g);
+      const title = disabledTip ?? (allowed && g.recommendedMode === m && m !== "undecided" ? `${epGrantPathModeTitles[m]} (Covers all selected states)` : epGrantPathModeTitles[m]);
+      const demoAttr = m === "up" ? ' data-demo="epo-path-up"' : "";
+      return `<button type="button" class="pf-btn ${s.epMode === m ? "on" : ""}" aria-pressed="${s.epMode === m}" data-act="ep-mode" data-v="${esc(m)}"${demoAttr} title="${escUi(title)}" ${allowed ? "" : "disabled"}>${esc(epGrantPathModeTitles[m])}${allowed && g.recommendedMode === m && m !== "undecided" ? ' <span class="pf-dot" title="Covers all selected states (broadest coverage; may not be lowest cost)"></span>' : ""}</button>`;
+    }).join("")}</div>
+    <p class="${isWarnNote ? "pf-warn" : "pf-small"}">${escUi(noteText)}${canOfferRecommended ? ` <button type="button" class="pf-linkbtn" data-act="ep-mode" data-v="${esc(g.recommendedMode)}">Use: ${esc(epGrantPathModeTitles[g.recommendedMode])}</button>` : ""}</p>
+    <p class="pf-muted pf-small">The highlighted option covers all selected European states, not necessarily the lowest cost.</p>
+    <details class="pf-nested" data-section="epStates"${s.open.epStates ? " open" : ""}><summary>Target European states (${s.epStates.length}): ${esc(s.epStates.join(", "))}</summary>
+      <div class="pf-grid3">${all
+        .map((c) => {
+          const isNat = active.includes(c);
+          return checkbox(
+            "ep-state",
+            s.epStates.includes(c),
+            `${esc(c)} <span class="pf-tag">${liveUP.has(c) ? "UP" : "Non-UP"}</span>`,
+            `data-v="${esc(c)}"${isNat ? ` title="${esc(c)} is currently filed nationally; check to switch to Via EP"` : ""}`,
+          );
+        })
+        .join("")}</div>
+      ${s.open.epAll ? "" : `<button type="button" class="pf-linkbtn" data-act="ep-all">Show all ${cat.epcStates.length} EPC states…</button>`}
+    </details></div>`;
+}
+
+function jurisdictions(ctx: Ctx, forceOpen = false): string {
   const { s, cat } = ctx;
   const pct = pctActive(s);
   const nat = nationalOffices(s);
   const active = nat.filter((o) => !s.muted.includes(o)).length;
-  let out = `<div class="pf-row pf-wrap">${checkbox("base", s.base === "pct", "Include PCT application")}<span class="pf-muted pf-right">${active}/${nat.length} active</span></div>`;
+  let out = `<div class="pf-row pf-wrap">${checkbox("base", s.base === "pct", "Include PCT application", 'data-demo="toggle-pct"')}<span class="pf-muted pf-right">${active}/${nat.length} active</span></div>`;
 
   const presets = cat.presets?.officePresets ?? PRESETS;
   const ros = cat.presets?.receivingOffices ?? RECEIVING_OFFICES;
@@ -92,7 +176,10 @@ function jurisdictions(ctx: Ctx): string {
   }
 
   out += `<div class="pf-row pf-wrap">${presets.slice(0, 3)
-    .map((p) => `<button type="button" class="pf-btn" data-act="preset" data-v="${esc(p.name)}">${esc(p.name)}</button>`)
+    .map((p) => {
+      const demoAttr = p.name.toLowerCase() === "europe" ? ' data-demo="preset-europe"' : "";
+      return `<button type="button" class="pf-btn" data-act="preset" data-v="${esc(p.name)}"${demoAttr}>${esc(p.name)}</button>`;
+    })
     .join("")}
     <select class="pf-input pf-select-sm" data-act="preset-menu" aria-label="Presets">
       <option value="">Presets…</option>
@@ -131,8 +218,9 @@ function jurisdictions(ctx: Ctx): string {
           : `${o} has no direct PCT national phase: enter via EP`;
         const unlockedTitle = `${o} via ${isPctRoute ? "PCT" : "Direct"}. Click to switch to ${isPctRoute ? "Direct" : "PCT"}.`;
         const routeTitle = locked ? lockedTitle : unlockedTitle;
+        const routeDemo = o === "US" ? ' data-demo="route-badge-US"' : "";
         const routePill = pct
-          ? `<button type="button" class="pf-route ${isPctRoute ? "pct" : "direct"}" data-act="toggle-route" data-v="${esc(o)}" aria-label="${esc(routeTitle)}" title="${esc(routeTitle)}"${locked ? " disabled" : ""}>${isPctRoute ? "PCT" : "Direct"}${locked ? "" : ' <span class="pf-route-swap" aria-hidden="true">⇄</span>'}</button>`
+          ? `<button type="button" class="pf-route ${isPctRoute ? "pct" : "direct"}" data-act="toggle-route" data-v="${esc(o)}"${routeDemo} aria-label="${esc(routeTitle)}" title="${esc(routeTitle)}"${locked ? " disabled" : ""}>${isPctRoute ? "PCT" : "Direct"}${locked ? "" : ' <span class="pf-route-swap" aria-hidden="true">⇄</span>'}</button>`
           : "";
         return `<span class="pf-chip ${muted ? "muted" : ""}" title="${esc(officeName(cat, o))}">
           <button type="button" class="pf-chip-check" data-act="toggle-mute" data-v="${esc(o)}" aria-pressed="${!muted}" aria-label="Include ${esc(o)} in totals">${muted ? "○" : "●"}</button>
@@ -142,11 +230,16 @@ function jurisdictions(ctx: Ctx): string {
       })
       .join("")}</div>`;
   }
-  const jurBadge = pct ? `${active} active + RO/${s.ro.slice(3)}` : `${active} active`;
-  return card("jur", "Jurisdictions & Strategy", jurBadge, s.open.jur, out);
+
+  out += epPostGrantPanel(ctx);
+
+  const hybrid = pct && Object.values(s.officeRoutes).includes("direct");
+  const routeWord = !pct ? "Direct" : hybrid ? "Hybrid" : `PCT/${s.ro.slice(3)}`;
+  const jurBadge = `${routeWord} · ${active} office${active === 1 ? "" : "s"}`;
+  return settingsCard("jur", "Jurisdictions & Strategy", jurBadge, s.open.jur, forceOpen, out);
 }
 
-function phases(ctx: Ctx): string {
+function phases(ctx: Ctx, forceOpen = false): string {
   const { s } = ctx;
   let out = `<div class="pf-row pf-wrap">${[
     ["all", "All"],
@@ -158,16 +251,18 @@ function phases(ctx: Ctx): string {
     .join("")}</div><div class="pf-grid2">`;
   out += STAGES.map((st) => {
     const label = st.key === "nationalPhase" ? "National/regional entry" : st.short;
-    return checkbox("stage", s.stages.includes(st.key), esc(label), `data-v="${esc(st.key)}" title="${esc(st.full)}"`);
+    const demoAttr = st.key === "maintenance" ? ' data-demo="phase-maintenance"' : "";
+    return checkbox("stage", s.stages.includes(st.key), esc(label), `data-v="${esc(st.key)}"${demoAttr} title="${esc(st.full)}"`);
   }).join("");
   out += `</div>`;
   if (!s.stages.length) out += `<p class="pf-warn">Select at least one lifecycle phase to include fee items.</p>`;
   else if (hasPostGrant(s) && !s.grant.on)
     out += `<p class="pf-warn">Enable Grant Date in Dates to calculate post-grant renewals, EPO strategy, and remedies.</p>`;
-  return card("phases", "Phases", `${s.stages.length}/6`, s.open.phases, out);
+  const phaseBadge = s.stages.length === STAGES.length ? "All 6 stages" : `${s.stages.length}/6 stages`;
+  return settingsCard("phases", "Phases", phaseBadge, s.open.phases, forceOpen, out);
 }
 
-function dates(ctx: Ctx): string {
+function dates(ctx: Ctx, forceOpen = false): string {
   const { s, cat } = ctx;
   const pct = pctActive(s);
   let set = 0;
@@ -218,6 +313,7 @@ function dates(ctx: Ctx): string {
       help: "Expected or actual grant date; drives renewals, EPO validation and post-grant remedies. Defaults to 3 years after filing.",
       on: s.grant.on,
       value: s.grant.value,
+      checkDemo: "toggle-grant-date",
       extra: `<div class="pf-row pf-wrap"><button type="button" class="pf-linkbtn" data-act="grant-default">Set to filing + 3 yr</button>${grantLinkBadge}</div>`,
     });
   }
@@ -228,6 +324,7 @@ function dates(ctx: Ctx): string {
     help: "A past public disclosure or a planned launch; checks grace periods office by office.",
     on: s.disclosure.on,
     value: s.disclosure.value,
+    inputDemo: "input-disclosure-date",
     extra: s.disclosure.on ? seg("disclosure-kind", [["existing", "Past Disclosure"], ["planned", "Planned Launch"]], s.disclosure.kind) : "",
   });
   if (s.publication.on) set++;
@@ -333,72 +430,14 @@ function dates(ctx: Ctx): string {
 
   out += checkbox("holidays", s.adjustHolidays, "Adjust deadlines for weekends &amp; holidays");
 
-  // EPO post-grant path
-  const active = activeOffices(s);
-  const epActive = (active.includes("EP") || active.includes("EP-UP")) && (s.stages.includes("grant") || s.stages.includes("maintenance"));
-  if (epActive) {
-    const g = ctx.epGuidance ?? epPathGuidanceFor(s, cat.epMembership, undefined, ctx.asOf);
-    const liveUP = unitaryPatentStates(cat.epMembership, grantDate(s));
-    const top = ["DE", "FR", "GB", "CH", "IT", "NL", "ES"];
-    const all = s.open.epAll ? cat.epcStates : top.filter((c) => cat.epcStates.includes(c));
-    const epHelpOpen = !!helpState["help:epPath"];
-    const showOmission = s.epMode === "up" && g.upOnlyOmissionNote !== undefined;
-    const isEarlyGrant = g.noUnitaryPatentNote !== undefined;
-    const preservedNote =
-      isEarlyGrant && (s.epMode === "up" || s.epMode === "up_plus_validation")
-        ? ` Your ${epGrantPathModeTitles[s.epMode]} choice is preserved if you move the grant date to 2023-06-01 or later.`
-        : "";
-    const noteText = isEarlyGrant
-      ? `${g.noUnitaryPatentNote}${preservedNote}`
-      : showOmission
-        ? g.upOnlyOmissionNote!
-        : s.epMode === "undecided" && g.undecidedPlansUnitaryPatent
-          ? "Listing EP-UP chooses the Unitary Patent directly (for grants on or after 2023-06-01; grants before 2023-06-01 rule it out). Choose UP + Validation to add non-UP states."
-          : g.guidanceNote;
-    const isWarnNote = isEarlyGrant || showOmission || (g.upStates.length === 0 && g.nonUPStates.length > 0);
-    const canOfferRecommended =
-      !isEarlyGrant &&
-      g.recommendedMode !== "undecided" &&
-      g.recommendedMode !== s.epMode &&
-      epGuidanceIsAllowed(g, g.recommendedMode);
-    out += `<div class="pf-subpanel">
-      <div class="pf-daterow-top">
-        <div class="pf-step">EPO Post-Grant Path</div>
-        <button type="button" class="pf-help" data-act="toggle-open" data-v="help:epPath" aria-expanded="${epHelpOpen}" aria-label="About EPO Post-Grant Path">?</button>
-      </div>
-      ${epHelpOpen ? `<div class="pf-muted pf-small">
-        <div><strong>Unitary Patent:</strong> one central EUR renewal covering participating EU states, including RO from 2024-09-01.</div>
-        <div><strong>UP + Validation:</strong> Unitary Patent for participating EU states plus classic validation for non-UP EPC states.</div>
-        <div><strong>Classic Validation:</strong> separate national validations and renewals in all chosen EPC states.</div>
-        <div><strong>Undecided:</strong> keeps pre-grant EP only when EP is listed alone; listing <code>EP-UP</code> chooses the Unitary Patent directly. Grants before 2023-06-01 rule out the Unitary Patent and plan classic validation instead.</div>
-      </div>` : ""}
-      <div class="pf-grid2">${EP_MODES.map((m) => {
-        const allowed = epGuidanceIsAllowed(g, m);
-        const disabledTip = epDisabledReason(m, g);
-        const title = disabledTip ?? (allowed && g.recommendedMode === m && m !== "undecided" ? `${epGrantPathModeTitles[m]} (Covers all selected states)` : epGrantPathModeTitles[m]);
-        return `<button type="button" class="pf-btn ${s.epMode === m ? "on" : ""}" aria-pressed="${s.epMode === m}" data-act="ep-mode" data-v="${esc(m)}" title="${esc(title)}" ${allowed ? "" : "disabled"}>${esc(epGrantPathModeTitles[m])}${allowed && g.recommendedMode === m && m !== "undecided" ? ' <span class="pf-dot" title="Covers all selected states (broadest coverage; may not be lowest cost)"></span>' : ""}</button>`;
-      }).join("")}</div>
-      <p class="${isWarnNote ? "pf-warn" : "pf-small"}">${esc(noteText)}${canOfferRecommended ? ` <button type="button" class="pf-linkbtn" data-act="ep-mode" data-v="${esc(g.recommendedMode)}">Use: ${esc(epGrantPathModeTitles[g.recommendedMode])}</button>` : ""}</p>
-      <p class="pf-muted pf-small">The highlighted option covers all selected European states, not necessarily the lowest cost.</p>
-      <details class="pf-nested" data-section="epStates"${s.open.epStates ? " open" : ""}><summary>Target European states (${s.epStates.length}): ${esc(s.epStates.join(", "))}</summary>
-        <div class="pf-grid3">${all
-          .map((c) => {
-            const isNat = active.includes(c);
-            return checkbox(
-              "ep-state",
-              s.epStates.includes(c),
-              `${esc(c)} <span class="pf-tag">${liveUP.has(c) ? "UP" : "Non-UP"}</span>`,
-              `data-v="${esc(c)}"${isNat ? ` title="${esc(c)} is currently filed nationally; check to switch to Via EP"` : ""}`,
-            );
-          })
-          .join("")}</div>
-        ${s.open.epAll ? "" : `<button type="button" class="pf-linkbtn" data-act="ep-all">Show all ${cat.epcStates.length} EPC states…</button>`}
-      </details></div>`;
-  }
-  return card("dates", "Dates", `${set} set`, s.open.dates, out);
+  const dateBadgeParts: string[] = [];
+  if (s.disclosure.on) dateBadgeParts.push("Disclosure");
+  if (s.adjustHolidays) dateBadgeParts.push("Holidays");
+  const dateBadge = dateBadgeParts.length ? `${set} set · ${dateBadgeParts.join(" · ")}` : `${set} set`;
+  return settingsCard("dates", "Key Dates", dateBadge, s.open.dates, forceOpen, out);
 }
 
-function years(ctx: Ctx): string {
+function years(ctx: Ctx, forceOpen = false): string {
   const { s } = ctx;
   const sel = new Set(s.years);
   const badge = sel.size === 20 ? "Y1–Y20" : sel.size === 0 ? "None" : (() => {
@@ -416,7 +455,8 @@ function years(ctx: Ctx): string {
     .map(([a, b]) => {
       const n = Array.from({ length: b - a + 1 }, (_, i) => a + i).filter((y) => sel.has(y)).length;
       const icon = n === b - a + 1 ? "✓" : n > 0 ? "−" : "○";
-      return `<button type="button" class="pf-btn ${n === b - a + 1 ? "on" : ""}" aria-pressed="${n === b - a + 1 ? "true" : n > 0 ? "mixed" : "false"}" data-act="year-bucket" data-v="${a}-${b}">${icon} Y${a}–${b}</button>`;
+      const demoAttr = a === 6 && b === 10 ? ' data-demo="fee-years-6-10"' : "";
+      return `<button type="button" class="pf-btn ${n === b - a + 1 ? "on" : ""}" aria-pressed="${n === b - a + 1 ? "true" : n > 0 ? "mixed" : "false"}" data-act="year-bucket" data-v="${a}-${b}"${demoAttr}>${icon} Y${a}–${b}</button>`;
     })
     .join("")}
     <button type="button" class="pf-btn" data-act="years-all">All</button><button type="button" class="pf-btn" data-act="years-none">None</button></div>`;
@@ -428,10 +468,10 @@ function years(ctx: Ctx): string {
   }
   if (s.excluded.length)
     out += `<div><button type="button" class="pf-linkbtn" data-act="recheck-all">Re-check All (${s.excluded.length} unchecked)</button></div>`;
-  return card("years", "Fee years (Year 1 includes filing)", badge, s.open.years, out);
+  return settingsCard("years", "Fee years (Year 1 includes filing)", badge, s.open.years, forceOpen, out);
 }
 
-function entity(ctx: Ctx): string {
+function entity(ctx: Ctx, forceOpen = false): string {
   const { s } = ctx;
   const safeClaims = Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(500, Math.floor(Number(s.claims)))) : 0;
   const safeIndep = Number.isFinite(Number(s.independent))
@@ -453,7 +493,7 @@ function entity(ctx: Ctx): string {
     </div>
     ${notices.map((msg) => `<p class="pf-warn" role="alert">${esc(msg)}</p>`).join("")}`;
   const label = { standard: "Standard", small: "Small / SME", micro: "Micro" }[s.entity];
-  return card("entity", "Entity & Document Inputs", label, s.open.entity, out);
+  return settingsCard("entity", "Entity & Document Inputs", `${label} · ${safeClaims} clm`, s.open.entity, forceOpen, out);
 }
 
 /** Each active office's own fee tier, as the global status maps onto it, with a per-office override. */
@@ -478,11 +518,12 @@ function entityByOffice(ctx: Ctx): string {
   </details>`;
 }
 
-function attorney(ctx: Ctx): string {
+function attorney(ctx: Ctx, forceOpen = false): string {
   const { s } = ctx;
-  const badge = s.attorney && s.translation ? "Both" : s.attorney ? "Attorney" : s.translation ? "Trans." : "Off";
   const overrides = new Set([...Object.keys(s.attorneyOverrides), ...Object.keys(s.translationOverrides)]).size;
-  let out = checkbox("attorney", s.attorney, "Include Est. Attorney / Associate Fees");
+  const baseBadge = s.attorney && s.translation ? "Attorney + Trans." : s.attorney ? "Attorney" : s.translation ? "Trans." : "Off";
+  const badge = overrides ? `${baseBadge} · ${overrides} ovr` : baseBadge;
+  let out = checkbox("attorney", s.attorney, "Include Est. Attorney / Associate Fees", 'data-demo="toggle-attorney"');
   if (s.attorney) {
     out += `<div class="pf-subpanel"><div class="pf-step">Quick-Apply to All Active Offices</div>
       <div class="pf-row pf-wrap">
@@ -494,13 +535,15 @@ function attorney(ctx: Ctx): string {
         <button type="button" class="pf-btn" data-act="qa-attorney">Apply to All</button>
       </div></div>`;
   }
-  out += checkbox("translation", s.translation, "Include Est. Translation Fees");
+  out += checkbox("translation", s.translation, "Include Est. Translation Fees", 'data-demo="toggle-translation"');
   if (s.translation) {
+    const specBad = !wordsValid(s.words);
+    const claimsBad = !wordsValid(s.claimsWords);
     out += `<div class="pf-grid2 pf-gap">
-      <label class="pf-field">Spec Words <input class="pf-input" data-act="words" inputmode="numeric" value="${esc(s.words)}"/></label>
-      <label class="pf-field">Claims Words <input class="pf-input" data-act="claims-words" inputmode="numeric" placeholder="Auto (~15%)" value="${esc(s.claimsWords)}"/></label>
+      <label class="pf-field">Spec Words <input class="pf-input" data-act="words" inputmode="numeric" value="${esc(s.words)}"${specBad ? ' aria-invalid="true"' : ""}/></label>
+      <label class="pf-field">Claims Words <input class="pf-input" data-act="claims-words" inputmode="numeric" placeholder="Auto (~15%)" value="${esc(s.claimsWords)}"${claimsBad ? ' aria-invalid="true"' : ""}/></label>
     </div>`;
-    if (!wordsValid(s.words) || !wordsValid(s.claimsWords)) out += `<p class="pf-warn">Enter a positive whole number; using default.</p>`;
+    if (specBad || claimsBad) out += `<p class="pf-warn" role="alert">Enter a positive whole number; using default.</p>`;
     out += `<div class="pf-subpanel"><div class="pf-step">Quick-Set Per-Word Rate</div><div class="pf-row pf-wrap">
       <input class="pf-input pf-num" id="pf-qt-rate" aria-label="Translation rate per word" value="0.28" inputmode="decimal"/>
       <select class="pf-input pf-select-sm" id="pf-qt-cur" aria-label="Translation rate currency">${ATTORNEY_CURRENCIES.map((c) => `<option>${c}</option>`).join("")}</select>
@@ -513,7 +556,8 @@ function attorney(ctx: Ctx): string {
       .map((o) => {
         const custom = !!(s.attorneyOverrides[o] || s.translationOverrides[o]);
         const status = custom ? `<span class="pf-tag">custom</span>` : `<span class="pf-muted pf-small">default</span>`;
-        return `<div class="pf-attrow"><span class="pf-attrow-name" title="${esc(officeName(ctx.cat, o))}"><strong>${esc(o)}</strong></span>${status}<button type="button" class="pf-linkbtn pf-right" data-act="edit-estimate" data-v="${esc(o)}" aria-label="Edit estimates for ${esc(o)}">Edit…</button></div>`;
+        const demoAttr = o === "CH" ? ' data-demo="override-office-CH"' : "";
+        return `<div class="pf-attrow"><span class="pf-attrow-name" title="${esc(officeName(ctx.cat, o))}"><strong>${esc(o)}</strong></span>${status}<button type="button" class="pf-linkbtn pf-right" data-act="edit-estimate" data-v="${esc(o)}"${demoAttr} aria-label="Edit estimates for ${esc(o)}">Edit…</button></div>`;
       })
       .join("");
     out += `<details class="pf-nested" data-section="attorneyByOffice"${s.open.attorneyByOffice ? " open" : ""}>
@@ -523,7 +567,7 @@ function attorney(ctx: Ctx): string {
   }
   out += `<p class="pf-muted pf-small">${overrides ? `${overrides} office override${overrides === 1 ? "" : "s"} active` : "Using the bundled attorney &amp; translation estimates"}${overrides ? ` · <button type="button" class="pf-linkbtn" data-act="reset-overrides">Reset Overrides</button>` : ""}<br/>Optional estimates only, tracked separately from official government fees.</p>
     <p class="pf-small pf-quiet"><button type="button" class="pf-linkbtn" data-act="csv-import" data-v="attorney">Import CSV…</button> · <button type="button" class="pf-linkbtn" data-act="csv-export" data-v="attorney">Export CSV</button> · <button type="button" class="pf-linkbtn" data-act="csv-export" data-v="translation">Translation CSV</button></p>`;
-  return card("attorney", "Attorney & Translation Fees", badge, s.open.attorney, out);
+  return settingsCard("attorney", "Attorney & Translation Fees", badge, s.open.attorney, forceOpen, out);
 }
 
 export function neededCurrencies(ctx: Ctx): string[] {
@@ -537,7 +581,11 @@ export function neededCurrencies(ctx: Ctx): string[] {
   for (const l of plan?.lines ?? []) set.add(l.currency);
   for (const c of plan?.missingFXCurrencies ?? []) set.add(c);
   // The scenario comparison and the EP route totals can involve offices outside the selection.
-  if (s.open.compare) for (const r of ctx.compare?.rows ?? []) for (const c of r.missingFX) set.add(c);
+  const tiersVisible =
+    s.open.compare === true ||
+    s.open.feeLens === "compare" ||
+    (s.open.npeTab === "tiers" && (s.open.npeExpanded === true || (pctActive(s) && s.open.npeMinimized !== true)));
+  if (tiersVisible) for (const r of ctx.compare?.rows ?? []) for (const c of r.missingFX) set.add(c);
   for (const r of ctx.epRoutes ?? []) for (const c of r.missingFXCurrencies) set.add(c);
   set.delete(s.target);
   return [...set].sort();
@@ -562,11 +610,16 @@ export function fxStatus(ctx: Ctx): string {
   return parts.join(" · ");
 }
 
-function currency(ctx: Ctx): string {
+function currency(ctx: Ctx, forceOpen = false): string {
   const { s, fx } = ctx;
   const needed = neededCurrencies(ctx);
-  let out = `<div class="pf-row"><span class="pf-label">Target:</span><select class="pf-input pf-select-sm" data-act="target" aria-label="Target currency">${TARGET_CURRENCIES.map((c) => `<option${c === s.target ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>
-    <button type="button" class="pf-btn" data-act="fx-lookup" ${fx.loading ? "disabled" : ""} title="Fetch live rates and replace any rates you typed where a live rate arrives">${fx.loading ? "Looking up…" : "Look Up"}</button></div>`;
+  const sourcesOpen = !!helpState["help:fxSources"];
+  const hasManual = needed.some((c) => !!s.manualRates[c]);
+  const hasMissing = needed.some((c) => !s.manualRates[c] && !fx.fetched[c]);
+  const fxTag = !needed.length ? "" : hasManual ? " · manual" : hasMissing ? " · FX needed" : " · live";
+  let out = `<div class="pf-row pf-between" data-demo="fx-panel"><span class="pf-row"><span class="pf-label">Target:</span><select id="pf-side-target" class="pf-input pf-select-sm" data-act="target" aria-label="Target currency">${TARGET_CURRENCIES.map((c) => `<option${c === s.target ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>
+    <button type="button" class="pf-btn" data-act="fx-lookup" ${fx.loading ? "disabled" : ""} title="Fetch live rates and replace any rates you typed where a live rate arrives">${fx.loading ? "Looking up…" : "Look Up"}</button></span>
+    <button type="button" class="pf-help" data-act="toggle-open" data-v="help:fxSources" aria-expanded="${sourcesOpen}" title="Exchange rate sources" aria-label="Exchange rate sources">?</button></div>`;
   out += needed
     .map((c) => {
       const live = fx.fetched[c];
@@ -579,15 +632,75 @@ function currency(ctx: Ctx): string {
       return `<div class="pf-fxrow"><label class="pf-row"><span>1 ${esc(c)} =</span><input class="pf-input pf-num${manual ? " edited" : ""}" data-act="manual-rate" data-v="${esc(c)}" inputmode="decimal" placeholder="rate" value="${esc(manual ?? live?.rate ?? "")}" aria-label="Rate from ${esc(c)} to ${esc(s.target)}"/><span>${esc(s.target)}</span></label>${tag}</div>`;
     })
     .join("");
-  out += `${fx.updated ? `<p class="pf-small pf-fxupdated" role="status">${esc(fx.updated)}</p>` : ""}<p class="pf-muted pf-small">${esc(fxStatus(ctx))}</p>
-    <p class="pf-muted pf-small">Live rates: Bank of Canada, then ECB (Frankfurter), then Open ER-API. A rate you type overrides the live rate. Check: ${link("https://www.bankofcanada.ca/rates/exchange/currency-converter/", "Bank of Canada")} · ${link("https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html", "ECB Rates")}</p>
-    <p class="pf-small pf-quiet"><button type="button" class="pf-linkbtn" data-act="csv-import" data-v="fx">Import CSV…</button> · <button type="button" class="pf-linkbtn" data-act="csv-export" data-v="fx">Export CSV</button></p>`;
-  return card("fx", "Currency & FX", s.target, s.open.fx, out);
+  out += `${fx.updated ? `<p class="pf-small pf-fxupdated" role="status">${esc(fx.updated)}</p>` : ""}<p class="pf-muted pf-small">${esc(fxStatus(ctx))}</p>`;
+  if (sourcesOpen) {
+    out += `<p class="pf-muted pf-small">Live rates: Bank of Canada, then ECB (Frankfurter), then Open ER-API. A rate you type overrides the live rate. Check: ${link("https://www.bankofcanada.ca/rates/exchange/currency-converter/", "Bank of Canada")} · ${link("https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html", "ECB Rates")}</p>`;
+  }
+  out += `<p class="pf-small pf-quiet"><button type="button" class="pf-linkbtn" data-act="csv-import" data-v="fx">Import CSV…</button> · <button type="button" class="pf-linkbtn" data-act="csv-export" data-v="fx">Export CSV</button></p>`;
+  return settingsCard("fx", "Currency & FX", `${s.target}${fxTag}`, s.open.fx, forceOpen, out);
+}
+
+function renderFullscreenSettingsHeader(ctx: Ctx): string {
+  const { s, plan } = ctx;
+  const natCount = activeOffices(s).filter((o) => !o.startsWith("WO.")).length;
+  const pct = pctActive(s);
+  const hybrid = pct && Object.values(s.officeRoutes).includes("direct");
+  const routeWord = !pct ? "Direct" : hybrid ? "Hybrid" : `PCT (RO/${s.ro.slice(3)})`;
+  const totalText =
+    plan && plan.grandTotalConvertedMinor !== undefined && !plan.missingFXCurrencies.length
+      ? formatMinor(plan.grandTotalConvertedMinor, plan.targetCurrency, plan.targetMinorUnitsPerMajor)
+      : plan?.missingFXCurrencies.length
+        ? `FX needed (${plan.missingFXCurrencies.join(", ")})`
+        : "";
+  return `<div class="pf-fullset-bar" data-testid="fullscreen-settings-bar">
+    <div class="pf-row pf-wrap">
+      <span class="pf-fullset-kicker">Plan Settings</span>
+      ${totalText ? `<strong class="pf-fullset-total">${esc(totalText)}</strong>` : ""}
+      <span class="pf-pill">${esc(routeWord)} · ${natCount} office${natCount === 1 ? "" : "s"}</span>
+    </div>
+    <div class="pf-row pf-wrap">
+      <button type="button" class="pf-btn" data-act="settings-layout" data-v="sidebar">Split Sidebar View</button>
+      <button type="button" class="pf-btn on" data-act="settings-layout" data-v="off">View Full-Width Results &rarr;</button>
+    </div>
+  </div>`;
 }
 
 export function renderSidebar(ctx: Ctx): string {
-  helpState = ctx.s.open;
-  const parts = [jurisdictions(ctx), phases(ctx), dates(ctx), years(ctx)];
-  if (ctx.s.mode === "fees") parts.push(entity(ctx), attorney(ctx), currency(ctx));
-  return parts.join("");
+  const { s } = ctx;
+  helpState = s.open;
+  const isFull = s.open.settingsLayout === "full";
+  const secondaryKeys = s.mode === "fees" ? ["phases", "years", "entity", "attorney", "fx"] : ["phases", "years"];
+  const allExpanded = secondaryKeys.every((k) => Boolean(s.open[k]));
+
+  const header = isFull
+    ? renderFullscreenSettingsHeader(ctx)
+    : `<div class="pf-sidebar-head">
+        <span class="pf-sidebar-title">Plan Settings</span>
+        <div class="pf-seg pf-seg-xs" role="group" aria-label="Settings detail density">
+          <button type="button" class="${!allExpanded ? "on" : ""}" aria-pressed="${!allExpanded}" data-act="sidebar-density" data-v="focused">Focused</button>
+          <button type="button" class="${allExpanded ? "on" : ""}" aria-pressed="${allExpanded}" data-act="sidebar-density" data-v="all">All Controls</button>
+        </div>
+      </div>`;
+
+  const col1 = `<div class="pf-set-col">
+    <div class="pf-set-col-head">01 · Scope &amp; Strategy</div>
+    ${jurisdictions(ctx, isFull)}
+    ${phases(ctx, isFull)}
+  </div>`;
+
+  const col2 = `<div class="pf-set-col">
+    <div class="pf-set-col-head">02 · Dates &amp; Horizon</div>
+    ${dates(ctx, isFull)}
+    ${years(ctx, isFull)}
+  </div>`;
+
+  const col3 =
+    s.mode === "fees"
+      ? `<div class="pf-set-col">
+          <div class="pf-set-col-head">03 · Assumptions, Estimates &amp; FX</div>
+          ${isFull ? `<div class="pf-set-substack">${entity(ctx, true)}${currency(ctx, true)}</div>${attorney(ctx, true)}` : `${entity(ctx, false)}${attorney(ctx, false)}${currency(ctx, false)}`}
+        </div>`
+      : "";
+
+  return `${header}<div class="pf-set-grid${s.mode === "deadlines" ? " pf-set-grid-2" : ""}">${col1}${col2}${col3}</div>`;
 }

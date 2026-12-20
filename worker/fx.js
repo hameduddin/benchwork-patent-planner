@@ -1,51 +1,16 @@
 // Live exchange rates for Benchwork Patent Planner: GET /api/fx?to=CAD&from=EUR,USD
 //
-// Sources checked in order:
+// Same sources and order as the patent toolbox (PTService FXLookupImpl):
 //   1) Bank of Canada Valet (pairs quoted in CAD, observation <= 14 days old)
 //   2) Frankfurter (ECB reference rates)
 //   3) Open ER-API (covers the remaining currencies)
 // Rates are passed on as the providers' own decimal text (never via floats),
-// in the engine's FXRate shape. Provider responses are cached for 6 hours.
+// in the toolbox's FXRate shape. Provider responses are cached for 6 hours.
 
 const CODE = /^[A-Z]{3}$/;
 const MAX_CURRENCIES = 64;
 const CACHE_SECONDS = 6 * 60 * 60;
 const BOC_MAX_AGE_DAYS = 14;
-
-/**
- * Pure string-based decimal expansion for scientific notation tokens (zero floats).
- * Converts e.g. "1e-5" -> "0.00001", "1.25E-5" -> "0.0000125", "1.2e3" -> "1200".
- * Returns null for malformed tokens or exponents outside [-30, 30].
- */
-export function expandDecimal(token) {
-  const m = /^([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/.exec(String(token ?? "").trim());
-  if (!m) return null;
-  const intPart = m[1];
-  const fracPart = m[2] ?? "";
-  const exp = m[3] ? Number.parseInt(m[3], 10) : 0;
-  if (!Number.isFinite(exp) || Math.abs(exp) > 30) return null;
-  if (exp === 0) {
-    const trimmedInt = intPart.replace(/^0+(?=\d)/, "");
-    return fracPart ? `${trimmedInt}.${fracPart}` : trimmedInt;
-  }
-  const digits = intPart + fracPart;
-  if (/^0+$/.test(digits)) return "0";
-  const decimalPos = intPart.length + exp;
-  let out;
-  if (decimalPos <= 0) {
-    out = `0.${"0".repeat(-decimalPos)}${digits}`;
-  } else if (decimalPos >= digits.length) {
-    out = `${digits}${"0".repeat(decimalPos - digits.length)}`;
-  } else {
-    out = `${digits.slice(0, decimalPos)}.${digits.slice(decimalPos)}`;
-  }
-  // Normalize redundant leading/trailing zeros while keeping non-zero decimals crisp.
-  const [lhs, rhs] = out.split(".");
-  const cleanLhs = lhs.replace(/^0+(?=\d)/, "") || "0";
-  if (rhs === undefined) return cleanLhs;
-  const cleanRhs = rhs.replace(/0+$/, "");
-  return cleanRhs ? `${cleanLhs}.${cleanRhs}` : cleanLhs;
-}
 
 async function cachedText(url) {
   const cache = caches.default;
@@ -62,8 +27,30 @@ async function cachedText(url) {
   return res.text();
 }
 
-// The verbatim number token for "key": <number> inside the object named `objectKey`,
-// expanding scientific notation (e.g. 1e-5) without passing through IEEE-754 floats.
+/** Expands a positive JSON number token (including scientific notation) to plain decimal text without floats. */
+export function expandDecimal(token) {
+  const m = /^([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/.exec(token);
+  if (!m) return null;
+  const [, intPart, fracPart = "", expStr] = m;
+  if (!expStr) return token;
+  const exp = Number.parseInt(expStr, 10);
+  if (!Number.isSafeInteger(exp) || Math.abs(exp) > 30) return null;
+  const digits = intPart + fracPart;
+  if (/^0+$/.test(digits)) return "0";
+  const dotPos = intPart.length + exp;
+  if (dotPos <= 0) {
+    const frac = ("0".repeat(-dotPos) + digits).replace(/0+$/, "");
+    return frac ? `0.${frac}` : "0";
+  }
+  if (dotPos >= digits.length) {
+    return (digits + "0".repeat(dotPos - digits.length)).replace(/^0+(?=\d)/, "");
+  }
+  const whole = digits.slice(0, dotPos).replace(/^0+(?=\d)/, "") || "0";
+  const frac = digits.slice(dotPos).replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+// The verbatim number token for "key": <number> inside the object named `objectKey`.
 export function rawNumber(text, objectKey, key) {
   const start = text.indexOf(`"${objectKey}"`);
   if (start < 0) return null;

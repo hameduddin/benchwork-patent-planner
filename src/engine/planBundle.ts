@@ -1,5 +1,6 @@
 // Versioned `.ptplan.json` (PlanBundleEnvelope) and `.ptnotes.json` (NotesFileEnvelope) schemas,
-// hardened validation caps, Share-Safe `.private` stripping, and canonical encoding.
+// hardened validation caps, Share-Safe `.private` stripping, and canonical encoding (Phase C3).
+// Port of PTService Interface/PlanBundle.swift & Impl/PlanBundleStoreImpl.swift.
 // Integer-only monetary fields (zero floats); role-neutral vocabulary ONLY.
 
 import {

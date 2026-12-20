@@ -1,6 +1,7 @@
-// Pure TypeScript CLI runners for plan bundle and annotation subcommands.
+// Pure TypeScript CLI runners for `pt plan` and `pt notes` subcommands (Phase C3).
+// Port of PTCLI PlanCommand.swift, PlanCommandHelpers.swift, NotesCommand.swift, and NotesIOCommands.swift.
 // Pure (zero Node/DOM imports): file I/O, clock, and ID generation are injected via `PlanCLIIO`.
-// Redacts annotation text in stdout/JSON output by default unless `--show-text` is explicitly passed.
+// Enforces RFC 0001 §17 stdout/JSON redaction by default unless `--show-text` is explicitly passed.
 
 import {
   ANNOTATION_REDACTOR_PLACEHOLDER,

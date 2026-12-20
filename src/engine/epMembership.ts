@@ -1,5 +1,5 @@
 // Single-source, date-aware European Patent Convention (EPC) and Unitary Patent (UP) membership
-// backed by `tables/official-references.json`.
+// backed by `tables/official-references.json`. Port of PTJurisdictions Interface/EPMembership.swift.
 
 import { isDate } from "./dates.ts";
 import type { OfficialReferenceEntry, OfficialReferencesTable } from "./types.ts";

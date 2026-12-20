@@ -1,4 +1,5 @@
 // Optional attorney / foreign-associate and per-word translation estimates, and stage/kind subtotals.
+// Port of PTFees Impl/AttorneyTranslationFeeImpl.swift (+ AttorneyFeesTable.estimate, AttorneyFeesTOML.builtinDefault).
 
 import { fallbackAttorneyEstimate } from "./attorneyMath.ts";
 import { patentYear } from "./dates.ts";

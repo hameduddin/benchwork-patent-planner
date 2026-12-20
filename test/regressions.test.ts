@@ -388,14 +388,16 @@ test("scope callout, partial FX total, Cost by Year, and Custom fee rules badge"
 
   const html = renderFees(ctx);
   assert.match(html, /data-testid="scope-callout"/);
-  assert.match(html, /Official fees only\. Not included: attorney fees/);
+  assert.match(html, /Official fees only/);
   assert.match(html, /\+ Add Attorney Estimates/);
-  assert.match(html, /\+ Choose EP Post-Grant Path/);
+  assert.match(html, /Compare EP UP vs\. Classic/);
   assert.match(html, /data-testid="partial-total"/);
   assert.match(html, /CAD [0-9,]+\.\d{2} \+ EUR [0-9,]+\.\d{2}/);
   assert.match(html, /data-testid="custom-rules-badge"/);
-  assert.match(html, /Custom fee rules active/);
-  assert.match(html, /data-testid="cost-by-year"/);
+  assert.match(html, /Custom fee rules/);
+  ctx.s.open.feeLens = "years";
+  assert.match(renderFees(ctx), /data-testid="cost-by-year"/);
+  ctx.s.open.feeLens = "offices";
 
   // Wording table: "Official fees" (never "Official Gov't") in subtotal strip when attorney fees are enabled
   const attS = defaultState();

@@ -1,5 +1,6 @@
 // Pure civil-day relative/linked project dates (`DateSpec`) and cycle-safe cascade resolver
 // built exclusively over `src/engine/dates.ts` (zero JS `Date` timezone drift).
+// Port of PTService Interface/DateSpec.swift.
 
 import { addMonths, isDate } from "./dates.ts";
 

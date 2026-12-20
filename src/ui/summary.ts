@@ -1,4 +1,4 @@
-// UI: Spend-Gate breakdown strip, Copy Summary (dual HTML + plain text clipboard
+// Phase A3 UI: Spend-Gate breakdown strip, Copy Summary (dual HTML + plain text clipboard
 // with writeText fallback), role-neutral Email Blurb builder (5 templates × 3 lengths),
 // Share-Safe toggle, and RFC 5545 `.ics` calendar export helper.
 
@@ -27,7 +27,7 @@ import {
 } from "../engine/index.ts";
 import type { Ctx } from "./ctx.ts";
 import { prettyDate } from "./dates.ts";
-import { esc } from "./html.ts";
+import { esc, escUi } from "./html.ts";
 import type { PlanReport } from "./types.ts";
 
 export interface SummaryDialogState {
@@ -187,8 +187,12 @@ export function computeCostByYear(
     }));
 }
 
-/** Renders the 6-bucket non-overlapping Cost by stage strip inside the Fee Planner banner. */
-export function renderSpendGateStrip(plan: PlanReport, paidSet?: ReadonlySet<string>): string {
+/** Renders the non-overlapping Cost by stage (Spend-Gate) strip inside the Fee Planner banner. */
+export function renderSpendGateStrip(
+  plan: PlanReport,
+  paidSet?: ReadonlySet<string>,
+  opts: { hideHeading?: boolean; npeHighlight?: boolean } = {},
+): string {
   const effectivePlan =
     paidSet && paidSet.size > 0
       ? ({
@@ -209,11 +213,22 @@ export function renderSpendGateStrip(plan: PlanReport, paidSet?: ReadonlySet<str
               breakdown.targetMinorUnitsPerMajor,
             )
           : `FX needed (${b.missingFXCurrencies.join(", ")})`;
-      const plainLabel = b.label.replace(/National Phase Entry/g, "Entering Each Country");
+      const plainLabel = b.label.replace(/National Phase Entry/g, "National/regional entry");
+      const isNpeGate = b.gateKey === "npe30m";
+      if (isNpeGate) {
+        return `<button type="button" class="pf-stat pf-stat-btn${opts.npeHighlight ? " pf-stat-npe-hi" : ""}" data-gate="${esc(b.gateKey)}" data-act="npe-open" data-v="tiers" title="Compare National Phase Entry country tiers &amp; Direct vs. PCT">
+          <div class="pf-stat-label">${esc(plainLabel)} (${b.itemCount})</div>
+          <div class="pf-stat-val">${esc(amt)}</div>
+          <div class="pf-stat-cue">Compare NPE &rarr;</div>
+        </button>`;
+      }
       return `<div class="pf-stat" data-gate="${esc(b.gateKey)}"><div class="pf-stat-label">${esc(plainLabel)} (${b.itemCount})</div><div class="pf-stat-val">${esc(amt)}</div></div>`;
     })
     .join("");
-  return `<div class="pf-spend-gates"><div class="pf-muted pf-small">Cost by stage${paidSet && paidSet.size > 0 ? " (remaining unpaid)" : ""}</div><div class="pf-stats">${cards}</div></div>`;
+  const heading = opts.hideHeading
+    ? ""
+    : `<div class="pf-muted pf-small">Cost by stage${paidSet && paidSet.size > 0 ? " (remaining unpaid)" : ""}</div>`;
+  return `<div class="pf-spend-gates">${heading}<div class="pf-stats">${cards}</div></div>`;
 }
 
 export interface SummaryBuildContext {
@@ -369,7 +384,7 @@ export function renderSummaryDialog(
         <label class="pf-check"><input type="checkbox" data-act="blurb-openitems"${dlg.includeOpenItems ? " checked" : ""}/> Open items</label>
       </div>`;
 
-  const previewTitle = blurbOut ? `<div class="pf-small"><strong>Subject:</strong> ${esc(blurbOut.subject)}</div>` : "";
+  const previewTitle = blurbOut ? `<div class="pf-small"><strong>Subject:</strong> ${escUi(blurbOut.subject)}</div>` : "";
   const previewText = summaryOut ? summaryOut.plainText : blurbOut!.plainText;
   const notice = summaryOut?.unverifiedNotice ?? blurbOut?.unverifiedNotice;
   const activeAlarms = new Set(dlg.icsAlarmDays ?? [30, 7]);
@@ -389,12 +404,12 @@ export function renderSummaryDialog(
     </div>
     <div class="pf-seg" role="group" aria-label="Summary or Email">
       <button type="button" data-act="sum-tab" data-v="summary" class="${isSummary ? "on" : ""}" aria-pressed="${isSummary}">Topic Summary</button>
-      <button type="button" data-act="sum-tab" data-v="blurb" class="${!isSummary ? "on" : ""}" aria-pressed="${!isSummary}">Email draft</button>
+      <button type="button" data-act="sum-tab" data-v="blurb" data-demo="summary-tab-email" class="${!isSummary ? "on" : ""}" aria-pressed="${!isSummary}">Email draft</button>
     </div>
     ${controls}
-    ${notice ? `<div class="pf-callout warn pf-small">${esc(notice)}</div>` : ""}
+    ${notice ? `<div class="pf-callout warn pf-small">${escUi(notice)}</div>` : ""}
     ${previewTitle}
-    <pre class="pf-summary-preview" aria-label="Rendered preview">${esc(previewText)}</pre>
+    <pre class="pf-summary-preview" aria-label="Rendered preview">${escUi(previewText)}</pre>
     ${feedback ? `<p class="pf-good pf-small" role="status">${esc(feedback)}</p>` : ""}
     <div class="pf-row pf-between pf-wrap pf-gap">
       <span class="pf-row pf-wrap">

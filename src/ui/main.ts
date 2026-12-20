@@ -50,12 +50,13 @@ import { addDays as addDaysEngine, daysBetween as daysBetweenEngine } from "../e
 import { addMonths, isDate, isPlausibleDate, prettyDate, todayLocal } from "./dates.ts";
 import { renderDeadlines, renderGrace, visibleItems } from "./deadlines.ts";
 import { renderFees } from "./fees.ts";
+import { buildExampleState, EXAMPLE_PLANS } from "./examples.ts";
 import { createFullscreenController } from "./fullscreen.ts";
 import { loadAtlas, mountMaps, type CountryState } from "./map.ts";
 import { applyRuleEdits, countEdits, customOffices } from "./rules.ts";
 import { exportKind, initRulesUI, openImporter, openRulesEditor } from "./rulesUi.ts";
 import type { CSVKind } from "./csv.ts";
-import { esc } from "./html.ts";
+import { esc, escUi } from "./html.ts";
 import { formatMinor, parseRate } from "./money.ts";
 import { neededCurrencies, renderSidebar } from "./sidebar.ts";
 import {
@@ -70,6 +71,7 @@ import {
   epPathGuidanceFor,
   filingDate,
   grantDate,
+  isMeaningfullyCustomized,
   loadState,
   loadStateWithStatus,
   nationalOffices,
@@ -136,14 +138,61 @@ type EngineData = Awaited<ReturnType<typeof loadEngineData>>;
 const root = document.getElementById("pf-app")!;
 const sidebarEl = document.getElementById("pf-sidebar")!;
 const mainEl = document.getElementById("pf-main")!;
+const layoutEl = document.getElementById("pf-layout") ?? root.querySelector<HTMLElement>(".pf-layout");
+const stickyBarEl = document.getElementById("pf-sticky-bar");
+const restoreSlotEl = document.getElementById("pf-restore-slot");
+const scenariosSlotEl = document.getElementById("pf-scenarios-slot");
+const toastWrapEl = document.getElementById("pf-toast-wrap");
+const moreMenuEl = document.getElementById("pf-more-menu");
+const moreBtnEl = document.getElementById("pf-more-btn");
 const statusEl = document.getElementById("pf-status")!;
 const liveTotalEl = document.getElementById("pf-live-total");
 const mobileBarEl = document.getElementById("pf-mobile-bar");
 const dialog = document.getElementById("pf-dialog") as HTMLDialogElement;
 const dialogBody = document.getElementById("pf-dialog-body")!;
+interface UndoSnapshot {
+  state: State;
+  activeHeroDrawer?: string;
+  timelinePanOffsetDays?: number;
+  timelineScrollLeft?: number;
+}
 let lastAnnouncedTotal = "";
+let undoSnapshot: UndoSnapshot | undefined;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let toastPaused = false;
+let lastRenderedToastKey = "";
+let heroObserver: IntersectionObserver | undefined;
+let toolbarObserver: ResizeObserver | undefined;
+let lastToolbarHeight = 0;
+let heroScrolledOut = false;
+
+function captureUndoSnapshot() {
+  // Guard against clobbering a real saved plan snapshot if the user resets an already-default plan twice.
+  if (undoSnapshot && !isMeaningfullyCustomized(ctx.s)) return;
+  undoSnapshot = {
+    state: JSON.parse(JSON.stringify(ctx.s)) as State,
+    activeHeroDrawer: ctx.activeHeroDrawer,
+    timelinePanOffsetDays: ctx.timelinePanOffsetDays,
+    timelineScrollLeft: ctx.timelineScrollLeft,
+  };
+}
+
+function clearTransientPlanBanners(exitFullSettings = true) {
+  ctx.restoredBanner = undefined;
+  ctx.resetSafeguardOpen = false;
+  if (exitFullSettings && ctx.s.open.settingsLayout === "full") {
+    ctx.s.open.settingsLayout = "sidebar";
+  }
+}
 
 const initialLoad = loadStateWithStatus();
+function summarizeRestoredPlan(s: State): string {
+  const nat = nationalOffices(s).filter((o) => !s.muted.includes(o));
+  const officesTxt = nat.length ? nat.slice(0, 5).join(", ") + (nat.length > 5 ? ` +${nat.length - 5}` : "") : "No offices";
+  const routeTxt = s.base === "pct" ? "PCT Route" : "Direct Filing";
+  const notesN = (s.annotations ?? []).length;
+  return [officesTxt, routeTxt, notesN > 0 ? `${notesN} note${notesN === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+}
 const ctx: Ctx = {
   s: initialLoad.state,
   cat: undefined as unknown as Catalog,
@@ -154,6 +203,9 @@ const ctx: Ctx = {
   shareSafeExport: true,
   storageRecoveryRaw: initialLoad.corruptRaw,
   storageSanitizedNotice: initialLoad.sanitizedNotice,
+  restoredBanner: initialLoad.restoredNonDefault
+    ? { visible: true, summary: summarizeRestoredPlan(initialLoad.state) }
+    : undefined,
 };
 ctx.compare!.saved = ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [];
 let engine: EngineData;
@@ -174,6 +226,7 @@ let lastChipRemoveX = -1;
 let lastChipRemoveY = -1;
 let pendingPointerDownInRoot = false;
 let pendingFocusTarget: HTMLElement | null = null;
+let pendingDialogOpener: HTMLElement | null = null;
 let deferredRenderTimer: ReturnType<typeof setTimeout> | undefined;
 let deferredNeedsRender = false;
 const typingDateInputs = new WeakSet<HTMLInputElement>();
@@ -296,7 +349,8 @@ function openDialogModal() {
   dialog.setAttribute("aria-modal", "true");
   dialog.setAttribute("aria-labelledby", "pf-dialog-title");
   if (!dialog.open) {
-    lastDialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    lastDialogOpener = pendingDialogOpener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    pendingDialogOpener = null;
     dialog.showModal();
   }
 }
@@ -304,7 +358,7 @@ function openDialogModal() {
 // ---------------------------------------------------------------------------
 // Data
 
-/** Session expired while the page was open: surface a non-destructive banner instead of reloading mid-edit. */
+/** The signed pass ran out while the page was open: surface a non-destructive banner instead of reloading mid-edit (T26). */
 const passExpired = () => {
   if (!ctx.sessionExpired) {
     ctx.sessionExpired = true;
@@ -323,7 +377,7 @@ function getJSON(path: string): Promise<unknown> {
         return r.json();
       })
       .catch((err) => {
-        // Evict failed promises so Retry always sends a fresh network request.
+        // N21: Evict failed promises so Retry always sends a fresh network request.
         cache.delete(clean);
         throw err;
       });
@@ -451,7 +505,7 @@ async function lookUpFX(force = false): Promise<Set<string>> {
       succeeded.add(base);
     }
     for (const [base, e] of Object.entries(body.errors ?? {})) ctx.fx.errors[base] = e;
-    // Mark any requested currency absent from both `rates` and `errors` as failed so recompute never loops.
+    // T19: Mark any requested currency absent from both `rates` and `errors` as failed so recompute never loops at 85 req/sec.
     for (const c of missing) {
       if (!ctx.fx.fetched[c] && !ctx.fx.errors[c]) {
         ctx.fx.errors[c] = "Live rate unavailable for this currency.";
@@ -528,7 +582,7 @@ function computeRouteComparison(): RouteCompareRow[] | undefined {
   return directRow && pctRow ? [directRow, pctRow] : undefined;
 }
 
-function recompute(opts: { deferRender?: boolean } = {}) {
+function recompute(opts: { deferRender?: boolean; skipSave?: boolean } = {}) {
   refreshTodayIfChanged(false);
   const s = ctx.s;
   if (bundled) {
@@ -598,8 +652,12 @@ function recompute(opts: { deferRender?: boolean } = {}) {
         ctx.planError = errorText(e);
       }
     }
-    // Keep the comparison current: re-run whenever open or previously evaluated so "Current Selection" stays live.
-    if (ctx.plan && (s.open.compare || (ctx.compare && ctx.compare.rows.length > 0))) runCompare();
+    // Keep the comparison current whenever NPE tiers, Full Comparison lens, or prior compare rows are active (N14).
+    const tiersActive =
+      Boolean(s.open.compare) ||
+      s.open.feeLens === "compare" ||
+      (s.open.npeTab === "tiers" && (Boolean(s.open.npeExpanded) || (pctActive(s) && s.open.npeMinimized !== true)));
+    if (ctx.plan && (tiersActive || (ctx.compare && ctx.compare.rows.length > 0))) runCompare();
   } else if (active.length) {
     try {
       ctx.dl = computeDeadlines(deadlineParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as never, engine) as unknown as DeadlinesReport;
@@ -608,10 +666,10 @@ function recompute(opts: { deferRender?: boolean } = {}) {
     }
   }
   if (opts.deferRender) {
-    persistState(s);
+    if (!opts.skipSave) persistState(s);
     scheduleDeferredRender(pendingPointerDownInRoot ? 180 : 0);
   } else {
-    render();
+    render({ skipSave: opts.skipSave });
   }
   const needed = neededCurrencies(ctx).filter((c) => !s.manualRates[c]);
   if (needed.some((c) => !ctx.fx.fetched[c] && !ctx.fx.errors[c]) || ctx.fx.lastTarget !== s.target) void lookUpFX();
@@ -802,7 +860,6 @@ function render(opts: { skipSave?: boolean } = {}) {
   }
   const mainBody = s.open.grace ? renderGrace(ctx) : s.mode === "fees" ? renderFees(ctx) : renderDeadlines(ctx);
   mainEl.innerHTML = renderPrintSummary(s) + globalBanners.join("") + mainBody;
-  restoreUI(keep);
   if (Object.entries(s.open).some(([k, v]) => k.startsWith("map:") && v)) loadAtlas(getJSON, render);
   mountMaps(() => ctx, { countryClick: mapCountryClick, rerender: render });
   if (s.mode === "deadlines" && s.dlView === "timeline" && !s.open.grace) {
@@ -937,12 +994,20 @@ function render(opts: { skipSave?: boolean } = {}) {
       },
     });
   }
-  const rb = document.getElementById("pf-rules")!;
+  const rb = document.getElementById("pf-rules");
+  const rbMeta = document.getElementById("pf-rules-meta");
   const n = countEdits(s.rules);
-  rb.textContent = n ? `Fee data: ${ctx.custom?.length ?? 0} custom` : "Fee data: bundled";
-  rb.classList.toggle("custom", n > 0);
+  if (rbMeta) {
+    rbMeta.textContent = n ? `${ctx.custom?.length ?? 0} custom` : "bundled";
+  } else if (rb) {
+    rb.textContent = n ? `Fee data: ${ctx.custom?.length ?? 0} custom` : "Fee data: bundled";
+  }
+  rb?.classList.toggle("custom", n > 0);
+  syncChromeAndSlots();
   updateNotesBadge();
   updateTotalAccessibilityAndMobileBar();
+  syncHeroStickyObserver();
+  restoreUI(keep);
   statusEl.textContent = `Data as of ${prettyDate(ctx.cat.dataAsOf)} · ${ctx.cat.feeOffices.length} fee schedules · calculated for ${prettyDate(ctx.asOf)}`;
   if (!opts.skipSave && !ctx.storageConflict) {
     const prevErr = ctx.saveError;
@@ -951,6 +1016,232 @@ function render(opts: { skipSave?: boolean } = {}) {
       render({ skipSave: true });
     }
   }
+}
+
+function scheduleToastDismiss(delayMs = 6000) {
+  if (toastTimer !== undefined) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    if (toastPaused) return;
+    ctx.toast = undefined;
+    undoSnapshot = undefined;
+    renderToastSlot();
+  }, delayMs);
+}
+
+function showToast(message: string, canUndo = false) {
+  toastPaused = Boolean(toastWrapEl?.matches(":hover"));
+  ctx.toast = { message, canUndo: canUndo && Boolean(undoSnapshot) };
+  renderToastSlot();
+  if (!toastPaused) scheduleToastDismiss(6000);
+}
+
+function renderToastSlot() {
+  if (!toastWrapEl) return;
+  const nextKey = ctx.toast ? `${ctx.toast.canUndo ? "1" : "0"}:${ctx.toast.message}` : "";
+  if (nextKey === lastRenderedToastKey) return;
+  lastRenderedToastKey = nextKey;
+  if (!ctx.toast) {
+    toastWrapEl.innerHTML = "";
+    return;
+  }
+  toastWrapEl.innerHTML = `<div class="pf-toast" role="status" aria-live="polite">
+    <span>${esc(ctx.toast.message)}</span>
+    ${ctx.toast.canUndo ? `<button type="button" class="pf-toast-undo" data-act="undo-toast">Undo</button>` : ""}
+  </div>`;
+}
+
+if (toastWrapEl) {
+  const pauseToast = () => {
+    toastPaused = true;
+    if (toastTimer !== undefined) {
+      clearTimeout(toastTimer);
+      toastTimer = undefined;
+    }
+  };
+  const resumeToast = () => {
+    if (!toastPaused || !ctx.toast) return;
+    toastPaused = false;
+    scheduleToastDismiss(3500);
+  };
+  toastWrapEl.addEventListener("mouseenter", pauseToast);
+  toastWrapEl.addEventListener("focusin", pauseToast);
+  toastWrapEl.addEventListener("mouseleave", resumeToast);
+  toastWrapEl.addEventListener("focusout", (ev) => {
+    const next = ev.relatedTarget as Node | null;
+    if (!next || !toastWrapEl.contains(next)) resumeToast();
+  });
+}
+
+const SCENARIO_PILLS: { id: string; title: string; sub: string }[] = [
+  { id: "startup-pct", title: "Startup PCT", sub: "CA, US, EP · Small" },
+  { id: "prior-disclosure", title: "Prior Disclosure", sub: "Deadlines · Grace check" },
+  { id: "global-ip5", title: "Global IP5 + UP", sub: "5 offices · Unitary" },
+  { id: "hybrid-direct-pct", title: "Hybrid Direct + PCT", sub: "US Direct + PCT" },
+];
+
+function syncChromeAndSlots() {
+  const s = ctx.s;
+  const settingsLayout = s.open.settingsLayout === "full" || s.open.settingsLayout === "off" ? s.open.settingsLayout : "sidebar";
+  if (layoutEl) {
+    layoutEl.classList.toggle("pf-settings-full", settingsLayout === "full");
+    layoutEl.classList.toggle("pf-settings-off", settingsLayout === "off");
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-act="settings-layout"]').forEach((b) => {
+    const on = b.dataset.v === settingsLayout;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+
+  const scenariosHidden = Boolean(s.open.scenariosHidden);
+  const revealBtn = document.getElementById("pf-examples-reveal");
+  if (revealBtn) {
+    revealBtn.hidden = !scenariosHidden;
+    revealBtn.setAttribute("aria-expanded", String(!scenariosHidden));
+  }
+
+  if (restoreSlotEl) {
+    const blocks: string[] = [];
+    if (ctx.restoredBanner?.visible && !ctx.resetSafeguardOpen) {
+      blocks.push(`<div class="pf-restore-banner" role="status" data-testid="restored-session-banner">
+        <span class="pf-row pf-wrap"><span class="pf-restore-dot" aria-hidden="true"></span><span><strong>Restored your previous plan</strong> (${esc(ctx.restoredBanner.summary)}). Auto-saved locally in this browser.</span></span>
+        <span class="pf-row pf-wrap">
+          <button type="button" class="pf-btn on" data-act="restore-dismiss">Keep plan</button>
+          <button type="button" class="pf-btn" data-act="start-fresh">Start fresh</button>
+          <button type="button" class="pf-btn pf-btn-ghost pf-dismiss-x" data-act="restore-dismiss" aria-label="Dismiss restored notice">&times;</button>
+        </span>
+      </div>`);
+    }
+    if (ctx.resetSafeguardOpen) {
+      const noteN = (s.annotations ?? []).length;
+      const markerN = s.notes.length;
+      const ruleN = countEdits(s.rules);
+      const savedN = (s.savedComparisons ?? []).length;
+      const hasPreservable = noteN > 0 || markerN > 0 || ruleN > 0 || savedN > 0;
+      const parts = [
+        noteN ? `${noteN} note${noteN === 1 ? "" : "s"}` : "",
+        markerN ? `${markerN} timeline marker${markerN === 1 ? "" : "s"}` : "",
+        ruleN ? `${ruleN} custom rule${ruleN === 1 ? "" : "s"}` : "",
+        savedN ? `${savedN} saved bundle${savedN === 1 ? "" : "s"}` : "",
+      ].filter(Boolean);
+      const conflictLead = ctx.storageConflict
+        ? "Another browser tab saved newer changes. Resetting will discard them. "
+        : "";
+      const summaryLead = parts.length
+        ? `This plan has ${parts.join(", ")}.`
+        : ctx.storageConflict
+          ? "Load the other tab's changes first or confirm reset below."
+          : "This plan has saved items.";
+      blocks.push(`<div class="pf-reset-safeguard" role="region" aria-label="Reset options" data-testid="reset-safeguard-bar">
+        <span><strong>Keep your work?</strong> ${esc(conflictLead + summaryLead)}</span>
+        <span class="pf-row pf-wrap">
+          ${ctx.storageConflict ? `<button type="button" class="pf-btn on" data-act="storage-load-latest">Load other tab's plan</button>` : ""}
+          ${hasPreservable ? `<button type="button" class="pf-btn${ctx.storageConflict ? "" : " on"}" data-act="reset-inputs-only">Reset inputs only (keep saved items)</button>` : ""}
+          <button type="button" class="pf-btn pf-btn-danger" data-act="reset-confirm">${ctx.storageConflict ? "Discard & reset everything" : "Reset everything"}</button>
+          <button type="button" class="pf-btn" data-act="reset-backup">Download backup</button>
+          <button type="button" class="pf-btn pf-btn-ghost" data-act="reset-safeguard-cancel">Cancel</button>
+        </span>
+      </div>`);
+    }
+    restoreSlotEl.innerHTML = blocks.join("");
+  }
+
+  if (scenariosSlotEl) {
+    if (scenariosHidden) {
+      scenariosSlotEl.innerHTML = "";
+    } else {
+      const activeId = typeof s.open.activeExample === "string" ? s.open.activeExample : "";
+      const nat = activeOffices(s).filter((o) => !o.startsWith("WO."));
+      const routeWord = !pctActive(s) ? "Direct" : Object.values(s.officeRoutes).includes("direct") ? "Hybrid" : "PCT";
+      const statusText = activeId
+        ? `Scenario: ${SCENARIO_PILLS.find((p) => p.id === activeId)?.title ?? activeId}`
+        : `${routeWord} (${nat.slice(0, 4).join(", ")}${nat.length > 4 ? ` +${nat.length - 4}` : ""})`;
+      scenariosSlotEl.innerHTML = `<div class="pf-scenario-strip" data-demo="btn-examples" data-testid="starter-scenarios-strip">
+        <span class="pf-scenario-label">Start from:</span>
+        <div class="pf-scenario-pills">
+          ${SCENARIO_PILLS.map(
+            (p) =>
+              `<button type="button" class="pf-scenario-pill${activeId === p.id ? " on" : ""}" data-act="scenario-load" data-v="${esc(p.id)}" aria-pressed="${activeId === p.id}"><strong>${esc(p.title)}</strong> <span>${esc(p.sub)}</span></button>`,
+          ).join("")}
+        </div>
+        <span class="pf-scenario-status">${esc(statusText)}</span>
+        <button type="button" class="pf-btn pf-btn-ghost pf-scenario-hide" data-act="scenarios-toggle" data-v="hide" title="Collapse starter examples into Examples button">Hide &times;</button>
+      </div>`;
+    }
+  }
+  renderToastSlot();
+}
+
+function updateStickyBar() {
+  if (!stickyBarEl) return;
+  const s = ctx.s;
+  const settingsLayout = s.open.settingsLayout === "full" || s.open.settingsLayout === "off" ? s.open.settingsLayout : "sidebar";
+  const shouldShow = heroScrolledOut && s.mode === "fees" && settingsLayout !== "full" && Boolean(ctx.plan) && !s.open.grace;
+  stickyBarEl.hidden = !shouldShow;
+  if (!shouldShow) return;
+  const totalText = summarizePlanTotalText(ctx.plan);
+  const natCount = activeOffices(s).filter((o) => !o.startsWith("WO.")).length;
+  const routeWord = !pctActive(s) ? "Direct" : Object.values(s.officeRoutes).includes("direct") ? "Hybrid" : "PCT";
+  stickyBarEl.innerHTML = `<div class="pf-sticky-inner">
+    <span class="pf-row pf-wrap">
+      <span class="pf-sticky-kicker">Live Estimate</span>
+      <strong class="pf-sticky-total">${esc(totalText)}</strong>
+      <span class="pf-pill">${esc(routeWord)} · ${natCount} office${natCount === 1 ? "" : "s"}</span>
+    </span>
+    <span class="pf-row pf-wrap">
+      <div class="pf-seg pf-seg-xs" role="group" aria-label="Settings display mode">
+        <span class="pf-seg-prefix" aria-hidden="true">Settings</span>
+        <button type="button" class="${settingsLayout === "sidebar" ? "on" : ""}" aria-pressed="${settingsLayout === "sidebar"}" data-act="settings-layout" data-v="sidebar">Sidebar</button>
+        <button type="button" aria-pressed="false" data-act="settings-layout" data-v="full">Full</button>
+        <button type="button" class="${settingsLayout === "off" ? "on" : ""}" aria-pressed="${settingsLayout === "off"}" data-act="settings-layout" data-v="off">Off</button>
+      </div>
+      <button type="button" class="pf-btn" data-act="scroll-top">&uarr; Top</button>
+    </span>
+  </div>`;
+}
+
+function syncToolbarHeightVar() {
+  const tb = root.querySelector<HTMLElement>(".pf-toolbar");
+  if (!tb) return;
+  const applyHeight = () => {
+    const h = Math.round(tb.getBoundingClientRect().height);
+    if (h > 0 && h !== lastToolbarHeight) {
+      lastToolbarHeight = h;
+      root.style.setProperty("--pf-toolbar-h", `${h}px`);
+    }
+  };
+  applyHeight();
+  if (typeof ResizeObserver !== "undefined" && !toolbarObserver) {
+    toolbarObserver = new ResizeObserver(() => {
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(applyHeight);
+      else applyHeight();
+    });
+    toolbarObserver.observe(tb);
+  }
+}
+
+function syncHeroStickyObserver() {
+  syncToolbarHeightVar();
+  if (typeof IntersectionObserver === "undefined" || !stickyBarEl) return;
+  if (heroObserver) {
+    heroObserver.disconnect();
+    heroObserver = undefined;
+  }
+  const heroEl = document.getElementById("pf-hero-card");
+  if (!heroEl) {
+    heroScrolledOut = false;
+    updateStickyBar();
+    return;
+  }
+  const scrollRoot = fullscreen.isActive() ? root : null;
+  heroObserver = new IntersectionObserver(
+    (entries) => {
+      heroScrolledOut = !entries[0]?.isIntersecting;
+      updateStickyBar();
+    },
+    { root: scrollRoot, threshold: 0.08 },
+  );
+  heroObserver.observe(heroEl);
+  updateStickyBar();
 }
 
 function summarizePlanTotalText(plan: PlanReport | undefined): string {
@@ -1003,7 +1294,7 @@ function updateTotalAccessibilityAndMobileBar() {
     const { items } = visibleItems(ctx);
     const upcoming = items.find((i) => !i.pastDue && i.category !== "userDate");
     const nextText = upcoming ? `${prettyDate(upcoming.date)} · ${upcoming.title}` : `${items.length} deadlines`;
-    mobileBarEl.innerHTML = `<span class="pf-small"><strong>Next:</strong> ${esc(nextText)}</span>
+    mobileBarEl.innerHTML = `<span class="pf-small"><strong>Next:</strong> ${escUi(nextText)}</span>
       <a class="pf-linkbtn" href="#pf-main">View deadlines</a>`;
   } else {
     mobileBarEl.innerHTML = "";
@@ -1013,26 +1304,56 @@ function updateTotalAccessibilityAndMobileBar() {
 /** Remembers focus and the values of free-standing inputs (ids, e.g. quick-apply) across a re-render. */
 function snapshotUI() {
   const active = document.activeElement as HTMLElement | null;
-  const a = active && (sidebarEl.contains(active) || mainEl.contains(active)) ? active : pendingFocusTarget;
-  const inside = Boolean(a && (sidebarEl.contains(a) || mainEl.contains(a)));
+  const a =
+    pendingFocusTarget && root.contains(pendingFocusTarget)
+      ? pendingFocusTarget
+      : active && root.contains(active)
+        ? active
+        : null;
+  const inside = Boolean(a && root.contains(a));
   const values = new Map<string, string>();
   root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#pf-sidebar [id], #pf-main [id]").forEach((el) => {
     if ("value" in el && (el.tagName === "INPUT" || el.tagName === "SELECT")) values.set(el.id, el.value);
   });
-  const caret = a instanceof HTMLInputElement && /^(text|search)$/.test(a.type) ? a.selectionStart : null;
+  const isSelectableText =
+    (a instanceof HTMLInputElement && /^(text|search|url|tel|password)$/.test(a.type)) || a instanceof HTMLTextAreaElement;
+  const caret = isSelectableText
+    ? {
+        start: a.selectionStart,
+        end: a.selectionEnd,
+        dir: a.selectionDirection ?? undefined,
+      }
+    : null;
+  const containerPrefix = (el: HTMLElement): string => {
+    if (sidebarEl.contains(el)) return "#pf-sidebar ";
+    if (mainEl.contains(el)) return "#pf-main ";
+    if (stickyBarEl?.contains(el)) return "#pf-sticky-bar ";
+    if (restoreSlotEl?.contains(el)) return "#pf-restore-slot ";
+    if (scenariosSlotEl?.contains(el)) return "#pf-scenarios-slot ";
+    if (toastWrapEl?.contains(el)) return "#pf-toast-wrap ";
+    if (el.closest(".pf-toolbar")) return ".pf-toolbar ";
+    return "";
+  };
   const buildFocusSelector = (el: HTMLElement): string => {
     if (el.id) return `#${CSS.escape(el.id)}`;
+    const prefix = containerPrefix(el);
+    if (el.dataset.map) {
+      return (
+        `${prefix}[data-map="${CSS.escape(el.dataset.map)}"]` +
+        (el.dataset.v !== undefined ? `[data-v="${CSS.escape(el.dataset.v)}"]` : "")
+      );
+    }
     if (el.dataset.act) {
       return (
-        `[data-act="${CSS.escape(el.dataset.act)}"]` +
+        `${prefix}[data-act="${CSS.escape(el.dataset.act)}"]` +
         (el.dataset.k !== undefined ? `[data-k="${CSS.escape(el.dataset.k)}"]` : "") +
         (el.dataset.v !== undefined ? `[data-v="${CSS.escape(el.dataset.v)}"]` : "") +
         (el.dataset.anchor !== undefined ? `[data-anchor="${CSS.escape(el.dataset.anchor)}"]` : "")
       );
     }
-    if (el.dataset.section) return `[data-section="${CSS.escape(el.dataset.section)}"] > summary`;
+    if (el.dataset.section) return `${prefix}[data-section="${CSS.escape(el.dataset.section)}"] > summary`;
     if (el.closest("[data-section]") && el.tagName === "SUMMARY") {
-      return `[data-section="${CSS.escape((el.closest("[data-section]") as HTMLElement).dataset.section!)}"] > summary`;
+      return `${prefix}[data-section="${CSS.escape((el.closest("[data-section]") as HTMLElement).dataset.section!)}"] > summary`;
     }
     return "";
   };
@@ -1050,9 +1371,19 @@ function restoreUI(k: ReturnType<typeof snapshotUI>) {
   pendingFocusTarget = null;
   if (!k.focus) return;
   const el = root.querySelector<HTMLElement>(k.focus);
-  if (!el) return;
+  if (!el || el.hidden) return;
   el.focus({ preventScroll: true });
-  if (k.caret !== null && el instanceof HTMLInputElement) el.setSelectionRange(k.caret, k.caret);
+  if (
+    k.caret &&
+    k.caret.start !== null &&
+    ((el instanceof HTMLInputElement && /^(text|search|url|tel|password)$/.test(el.type)) || el instanceof HTMLTextAreaElement)
+  ) {
+    try {
+      el.setSelectionRange(k.caret.start, k.caret.end ?? k.caret.start, k.caret.dir);
+    } catch {
+      /* ignore unsupported selection controls */
+    }
+  }
 }
 
 /** Shows a short inline message next to a field (by id) or inside a container, instead of a pop-up. */
@@ -1211,7 +1542,12 @@ function applyWhatIfToState() {
   });
 }
 
-function update(fn: (s: State) => void, opts: { compute?: boolean; deferRender?: boolean } = {}) {
+function update(fn: (s: State) => void, opts: { compute?: boolean; deferRender?: boolean; keepBanners?: boolean } = {}) {
+  if (opts.compute !== false && !opts.keepBanners) {
+    if (ctx.restoredBanner?.visible) ctx.restoredBanner = undefined;
+    if (ctx.resetSafeguardOpen) ctx.resetSafeguardOpen = false;
+  }
+  if (opts.compute !== false && !opts.keepBanners) ctx.s.open.activeExample = "";
   fn(ctx.s);
   if (opts.compute === false) {
     if (opts.deferRender) {
@@ -1391,7 +1727,7 @@ function openEstimateEditor(office: string) {
       <span class="pf-row"><button type="button" class="pf-btn" data-act="dialog-close">Cancel</button><button type="submit" class="pf-btn on">Save</button></span></div>
   </form>`;
   const form = document.getElementById("pf-est-form") as HTMLFormElement | null;
-  // Convert or warn when switching currency inside Edit Estimates instead of silently relabeling numbers.
+  // N26: Converting or warning when switching currency inside Edit Estimates instead of silently relabeling numbers.
   const curSel = form?.querySelector<HTMLSelectElement>('select[name="cur"]');
   curSel?.addEventListener("change", () => {
     const oldCur = curSel.dataset.prevCur ?? cur;
@@ -1568,18 +1904,23 @@ function updateNotesBadge() {
   const btn = document.getElementById("pf-notes-open");
   if (!btn) return;
   const count = (ctx.s.annotations ?? []).length;
-  btn.textContent = count > 0 ? `Notes & Annotations (${count})` : "Notes & Annotations";
+  btn.innerHTML = count > 0 ? `Notes <span class="pf-nav-count">${count}</span>` : "Notes";
   btn.classList.toggle("has-notes", count > 0);
 }
 
-function reportShareOrExportError(fromBar: boolean, prefix: string, err: unknown): string {
+type ShareFeedbackTarget = "bar" | "modal" | "toast";
+
+function reportShareOrExportError(target: ShareFeedbackTarget, prefix: string, err: unknown): string {
   const detail = err instanceof Error ? err.message.trim() : String(err ?? "").trim();
   const msg = `${prefix}: ${detail || "Invalid plan data."}`;
   statusEl.textContent = msg;
-  if (fromBar) {
+  if (target === "bar") {
     ctx.notesBarFeedback = msg;
     ctx.shareError = msg;
     render();
+  } else if (target === "toast") {
+    ctx.shareError = msg;
+    showToast(msg, false);
   } else {
     annDlg.error = msg;
     annDlg.feedback = "";
@@ -1588,29 +1929,34 @@ function reportShareOrExportError(fromBar: boolean, prefix: string, err: unknown
   return msg;
 }
 
-function exportPlanBundleAction(fromBar = false): string {
+function exportPlanBundleAction(target: ShareFeedbackTarget = "modal", opts: { includePrivate?: boolean } = {}): string {
   try {
+    const includePrivate = opts.includePrivate ?? !annDlg.shareSafeExport;
     const bundle = stateToPlanBundle(
       ctx.s,
       ctx.asOf,
       ctx.plan?.unverifiedOffices ?? [],
-      !annDlg.shareSafeExport,
+      includePrivate,
     );
-    const json = encodePlanBundle(bundle, !annDlg.shareSafeExport);
+    const json = encodePlanBundle(bundle, includePrivate);
     download(`${bundle.planId}.ptplan.json`, "application/json", json);
-    const msg = `Exported ${bundle.planId}.ptplan.json (${annDlg.shareSafeExport ? "Share-Safe" : "with private notes"}).`;
+    const msg = opts.includePrivate
+      ? `Downloaded complete plan backup (${bundle.planId}.ptplan.json).`
+      : `Exported ${bundle.planId}.ptplan.json (${includePrivate ? "with private notes" : "Share-Safe"}).`;
     ctx.shareError = undefined;
-    if (fromBar) {
+    if (target === "bar") {
       ctx.notesBarFeedback = msg;
       render();
+    } else if (target === "toast") {
+      showToast(msg, false);
     }
     return msg;
   } catch (err) {
-    return reportShareOrExportError(fromBar, "Could not export plan", err);
+    return reportShareOrExportError(target, "Could not export plan", err);
   }
 }
 
-function exportNotesFileAction(fromBar = false): string {
+function exportNotesFileAction(target: ShareFeedbackTarget = "modal"): string {
   try {
     const notesEnv: NotesFileEnvelope = {
       schemaVersion: 1,
@@ -1625,17 +1971,19 @@ function exportNotesFileAction(fromBar = false): string {
     download(`${notesEnv.planId}.ptnotes.json`, "application/json", json);
     const msg = `Exported ${notesEnv.planId}.ptnotes.json.`;
     ctx.shareError = undefined;
-    if (fromBar) {
+    if (target === "bar") {
       ctx.notesBarFeedback = msg;
       render();
+    } else if (target === "toast") {
+      showToast(msg, false);
     }
     return msg;
   } catch (err) {
-    return reportShareOrExportError(fromBar, "Could not export notes", err);
+    return reportShareOrExportError(target, "Could not export notes", err);
   }
 }
 
-function exportReviewPacketAction(fromBar = false): string {
+function exportReviewPacketAction(target: ShareFeedbackTarget = "modal"): string {
   try {
     const ctxIn = buildSummaryContext();
     const bundle = stateToPlanBundle(
@@ -1657,28 +2005,35 @@ function exportReviewPacketAction(fromBar = false): string {
     download(`${bundle.planId}-review-packet.html`, "text/html;charset=utf-8", html);
     const msg = `Downloaded offline Review Packet (${bundle.planId}-review-packet.html).`;
     ctx.shareError = undefined;
-    if (fromBar) {
+    if (target === "bar") {
       ctx.notesBarFeedback = msg;
       render();
+    } else if (target === "toast") {
+      showToast(msg, false);
     }
     return msg;
   } catch (err) {
-    return reportShareOrExportError(fromBar, "Could not build Review Packet", err);
+    return reportShareOrExportError(target, "Could not build Review Packet", err);
   }
 }
 
-function copyShareUrlAction(fromBar = false) {
+function copyShareUrlAction(target: ShareFeedbackTarget = "modal") {
   try {
     const bundle = stateToPlanBundle(ctx.s, ctx.asOf, ctx.plan?.unverifiedOffices ?? [], false);
     void encodePlanToFragment(bundle)
       .then(async (res) => {
         let msg: string;
+        let clipboardFailed = false;
         if (res.kind === "ok") {
           const fullUrl = `${location.origin}${location.pathname}${location.search}${res.fragment}`;
           try {
-            await navigator.clipboard?.writeText(fullUrl);
+            if (!navigator.clipboard?.writeText) {
+              throw new Error("Clipboard API unavailable in this browser context.");
+            }
+            await navigator.clipboard.writeText(fullUrl);
             msg = `Copied share link (${res.fragment.length} chars, private notes left out).`;
           } catch {
+            clipboardFailed = true;
             msg = `Share link ready (${res.fragment.length} chars): ${fullUrl}`;
           }
         } else {
@@ -1686,9 +2041,19 @@ function copyShareUrlAction(fromBar = false) {
           msg = res.reason;
         }
         ctx.shareError = undefined;
-        if (fromBar) {
+        if (target === "bar") {
           ctx.notesBarFeedback = msg;
           render();
+        } else if (target === "toast") {
+          if (clipboardFailed) {
+            // Fall back to Notes dialog so the user can select and copy the full URL cleanly.
+            annDlg.feedback = msg;
+            annDlg.error = "";
+            pendingDialogOpener = moreBtnEl;
+            renderAnnotationsModal();
+          } else {
+            showToast(msg, false);
+          }
         } else {
           annDlg.feedback = msg;
           annDlg.error = "";
@@ -1696,10 +2061,10 @@ function copyShareUrlAction(fromBar = false) {
         }
       })
       .catch((err) => {
-        reportShareOrExportError(fromBar, "Could not build share link", err);
+        reportShareOrExportError(target, "Could not build share link", err);
       });
   } catch (err) {
-    reportShareOrExportError(fromBar, "Could not build share link", err);
+    reportShareOrExportError(target, "Could not build share link", err);
   }
 }
 
@@ -1709,12 +2074,14 @@ function renderSummaryModal() {
   openDialogModal();
 }
 
-function downloadICS() {
+function downloadICS(target: ShareFeedbackTarget = "bar") {
   const input = buildSummaryContext();
   const targetDl =
     summaryDlg.onlyFilteredICS && input.filteredDeadlines ? input.filteredDeadlines : input.deadlines;
   if (!targetDl) {
-    statusEl.textContent = "Nothing to export yet: choose at least one office.";
+    const msg = "Nothing to export yet: choose at least one office.";
+    statusEl.textContent = msg;
+    if (target === "toast") showToast(msg, false);
     return;
   }
   const icsText = buildCalendarICS(targetDl, ctx.asOf, {
@@ -1724,24 +2091,34 @@ function downloadICS() {
     grantDate: grantDate(ctx.s),
   });
   download(`patent-deadlines-${ctx.asOf}.ics`, "text/calendar;charset=utf-8", icsText);
+  if (target === "toast") showToast(`Exported patent-deadlines-${ctx.asOf}.ics.`, false);
 }
 
-function exportFile(fmt: string) {
-  if (fmt === "ics") return downloadICS();
-  if (fmt === "ptplan") return void exportPlanBundleAction(true);
-  if (fmt === "ptnotes") return void exportNotesFileAction(true);
-  if (fmt === "packet") return void exportReviewPacketAction(true);
+function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
+  if (fmt === "ics") return downloadICS(target);
+  if (fmt === "ptplan") return void exportPlanBundleAction(target);
+  if (fmt === "ptnotes") return void exportNotesFileAction(target);
+  if (fmt === "packet") return void exportReviewPacketAction(target);
   const s = ctx.s;
   const stamp = ctx.asOf;
   if (s.mode === "fees") {
     const p = ctx.plan;
-    if (!p) return void (statusEl.textContent = "Nothing to export yet: choose at least one office and phase.");
+    if (!p) {
+      const msg = "Nothing to export yet: choose at least one office and phase.";
+      statusEl.textContent = msg;
+      if (target === "toast") showToast(msg, false);
+      return;
+    }
     const t = p.targetCurrency;
     const m = p.targetMinorUnitsPerMajor;
     const lines = p.lines.filter((l) => l.included);
-    if (fmt === "json") return download(`patent-fees-${stamp}.json`, "application/json", JSON.stringify({ disclaimer: disclaimer(), settings: planParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership), report: p }, null, 2));
+    if (fmt === "json") {
+      download(`patent-fees-${stamp}.json`, "application/json", JSON.stringify({ disclaimer: disclaimer(), settings: planParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership), report: p }, null, 2));
+      if (target === "toast") showToast(`Exported patent-fees-${stamp}.json.`, false);
+      return;
+    }
     if (fmt === "csv") {
-      return download(
+      download(
         `patent-fees-${stamp}.csv`,
         "text/csv",
         csv([
@@ -1765,6 +2142,8 @@ function exportFile(fmt: string) {
           [disclaimer()],
         ])
       );
+      if (target === "toast") showToast(`Exported patent-fees-${stamp}.csv.`, false);
+      return;
     }
     if (fmt === "md") {
       let md = `# Patent fee estimate\n\nCalculated ${prettyDate(ctx.asOf)} with Benchwork Patent Planner, benchwork.ca (data as of ${prettyDate(ctx.cat.dataAsOf)}).\n\n> ${disclaimer()}\n\n**Total:** ${p.grandTotalConvertedMinor === undefined ? `FX rate needed for ${p.missingFXCurrencies.join(", ")}` : formatMinor(p.grandTotalConvertedMinor, t, m)}\n\n`;
@@ -1774,13 +2153,25 @@ function exportFile(fmt: string) {
           md += `| ${l.label.replace(/\|/g, "/")} | ${STAGES.find((x) => x.key === l.stage)?.short ?? l.stage} | ${l.dueDate ?? ""} | ${formatMinor(l.amountMinor, l.currency, l.minorUnitsPerMajor)} |\n`;
         md += `| **Total** | | | **${formatMinor(o.nativeTotalMinor, o.currency, o.minorUnitsPerMajor)}** |\n\n`;
       }
-      return download(`patent-fees-${stamp}.md`, "text/markdown", md);
+      download(`patent-fees-${stamp}.md`, "text/markdown", md);
+      if (target === "toast") showToast(`Exported patent-fees-${stamp}.md.`, false);
+      return;
     }
   } else {
-    if (!ctx.dl) return void (statusEl.textContent = "Nothing to export yet: choose at least one office.");
+    if (!ctx.dl) {
+      const msg = "Nothing to export yet: choose at least one office.";
+      statusEl.textContent = msg;
+      if (target === "toast") showToast(msg, false);
+      return;
+    }
     // One list for every format: the deadlines currently shown (filters applied).
     const { items } = visibleItems(ctx);
-    if (!items.length) return void (statusEl.textContent = "Nothing to export: every deadline is hidden by the current filters.");
+    if (!items.length) {
+      const msg = "Nothing to export: every deadline is hidden by the current filters.";
+      statusEl.textContent = msg;
+      if (target === "toast") showToast(msg, false);
+      return;
+    }
     const typeTitle = (c: string) => DEADLINE_TYPES.find((t) => t.categories.includes(c))?.title ?? c;
     const who = (o: string) => (o === "USER" ? "You" : o === "NOTE" ? "Marker" : officeLabel(o));
     const rows = items.map((i) => ({
@@ -1797,10 +2188,13 @@ function exportFile(fmt: string) {
       citation: i.citation ?? "",
       source: i.sourceURL ?? "",
     }));
-    if (fmt === "json")
-      return download(`patent-deadlines-${stamp}.json`, "application/json", JSON.stringify({ disclaimer: disclaimer(), calculatedFor: ctx.asOf, settings: deadlineParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership), deadlines: rows, markers: s.notes }, null, 2));
-    if (fmt === "csv")
-      return download(
+    if (fmt === "json") {
+      download(`patent-deadlines-${stamp}.json`, "application/json", JSON.stringify({ disclaimer: disclaimer(), calculatedFor: ctx.asOf, settings: deadlineParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership), deadlines: rows, markers: s.notes }, null, 2));
+      if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.json.`, false);
+      return;
+    }
+    if (fmt === "csv") {
+      download(
         `patent-deadlines-${stamp}.csv`,
         "text/csv",
         csv([
@@ -1810,11 +2204,16 @@ function exportFile(fmt: string) {
           [disclaimer()],
         ])
       );
+      if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.csv.`, false);
+      return;
+    }
     if (fmt === "md") {
       const cell = (t: string) => t.replace(/\|/g, "/").replace(/\n/g, " ");
       let md = `# Patent deadlines\n\nCalculated ${prettyDate(ctx.asOf)} with Benchwork Patent Planner, benchwork.ca (data as of ${prettyDate(ctx.cat.dataAsOf)}).\n\n> ${disclaimer()}\n\n| Date | Office | Type | Milestone | Fee |\n|---|---|---|---|---:|\n`;
       for (const r of rows) md += `| ${r.date}${r.endDate ? ` – ${r.endDate}` : ""}${r.pastDue ? " (past)" : ""} | ${cell(r.office)} | ${cell(r.type)} | ${cell(r.milestone)}${r.ambiguous ? " ⚠" : ""} | ${cell(r.fee)} |\n`;
-      return download(`patent-deadlines-${stamp}.md`, "text/markdown", md);
+      download(`patent-deadlines-${stamp}.md`, "text/markdown", md);
+      if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.md.`, false);
+      return;
     }
   }
   if (fmt === "print") window.print();
@@ -1833,10 +2232,189 @@ function act(el: HTMLElement, ev: Event) {
     case "fullscreen-toggle":
       fullscreen.toggle();
       return;
+    case "settings-layout": {
+      const nextLayout = v === "full" || v === "off" ? v : "sidebar";
+      s.open.settingsLayout = nextLayout;
+      render();
+      syncViewportMeasurements();
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => syncViewportMeasurements());
+      }
+      return;
+    }
+    case "sidebar-density": {
+      const expandAll = v === "all";
+      const keys = s.mode === "fees" ? ["phases", "years", "entity", "attorney", "fx"] : ["phases", "years"];
+      s.open.jur = true;
+      s.open.dates = true;
+      for (const key of keys) s.open[key] = expandAll;
+      render();
+      return;
+    }
+    case "scenarios-toggle": {
+      const hiding = v === "hide";
+      s.open.scenariosHidden = hiding;
+      render();
+      if (hiding) document.getElementById("pf-examples-reveal")?.focus();
+      return;
+    }
+    case "scenario-load":
+      loadExamplePlan(v, { confirmOverwrite: false, withUndo: true });
+      return;
+    case "restore-dismiss":
+      ctx.restoredBanner = undefined;
+      render({ skipSave: true });
+      mainEl.querySelector<HTMLElement>("button, select, summary, a")?.focus();
+      return;
+    case "start-fresh":
+      requestReset();
+      return;
+    case "reset-safeguard-cancel":
+      ctx.resetSafeguardOpen = false;
+      render({ skipSave: true });
+      moreBtnEl?.focus();
+      return;
+    case "undo-toast":
+      if (undoSnapshot) {
+        const snap = undoSnapshot;
+        ctx.s = JSON.parse(JSON.stringify(snap.state)) as State;
+        undoSnapshot = undefined;
+        ctx.compare = { rows: [], stale: false, saved: ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [] };
+        ctx.whatIf = undefined;
+        ctx.resetSafeguardOpen = false;
+        ctx.activeHeroDrawer = snap.activeHeroDrawer;
+        ctx.timelinePanOffsetDays = snap.timelinePanOffsetDays ?? 0;
+        ctx.timelineScrollLeft = snap.timelineScrollLeft ?? 0;
+        ctx.toast = undefined;
+        lastRenderedToastKey = "";
+        recompute();
+        showToast("Restored your previous state.", false);
+      }
+      return;
+    case "gate-mode":
+      s.open.gateMode = v === "stage" ? "stage" : "timing";
+      render();
+      return;
+    case "npe-open": {
+      const tab = v === "tiers" || v === "ep" ? v : "route";
+      s.open.npeExpanded = true;
+      s.open.npeMinimized = false;
+      s.open.npeTab = tab;
+      if (s.open.feeLens === "compare") s.open.feeLens = "offices";
+      if (s.open.settingsLayout === "full") s.open.settingsLayout = "sidebar";
+      if (tab === "tiers") {
+        s.open.compare = true;
+        runCompare();
+      }
+      render();
+      if (liveTotalEl) liveTotalEl.textContent = "Quick Compare opened.";
+      if (tab === "tiers") {
+        const needed = neededCurrencies(ctx).filter((c) => !s.manualRates[c]);
+        if (needed.some((c) => !ctx.fx.fetched[c] && !ctx.fx.errors[c])) void lookUpFX();
+      }
+      return;
+    }
+    case "npe-tab": {
+      const tab = v === "tiers" || v === "ep" ? v : "route";
+      s.open.npeTab = tab;
+      if (tab === "tiers") {
+        s.open.compare = true;
+        runCompare();
+      } else if (s.open.feeLens !== "compare") {
+        s.open.compare = false;
+      }
+      render();
+      if (tab === "tiers") {
+        const needed = neededCurrencies(ctx).filter((c) => !s.manualRates[c]);
+        if (needed.some((c) => !ctx.fx.fetched[c] && !ctx.fx.errors[c])) void lookUpFX();
+      }
+      return;
+    }
+    case "npe-minimize":
+      s.open.npeExpanded = false;
+      s.open.npeMinimized = true;
+      if (s.open.feeLens !== "compare") s.open.compare = false;
+      render();
+      mainEl.querySelector<HTMLElement>('[data-act="npe-open"]')?.focus();
+      return;
+    case "fee-lens": {
+      const lens = v === "years" || v === "compare" || v === "notes" ? v : "offices";
+      s.open.feeLens = lens;
+      if (lens === "compare") {
+        s.open.compare = true;
+        runCompare();
+      } else if (!(s.open.npeTab === "tiers" && (s.open.npeExpanded === true || (pctActive(s) && s.open.npeMinimized !== true)))) {
+        s.open.compare = false;
+      }
+      render();
+      if (lens === "compare") {
+        const needed = neededCurrencies(ctx).filter((c) => !s.manualRates[c]);
+        if (needed.some((c) => !ctx.fx.fetched[c] && !ctx.fx.errors[c])) void lookUpFX();
+      }
+      return;
+    }
+    case "hero-drawer":
+      ctx.activeHeroDrawer = ctx.activeHeroDrawer === v ? undefined : v;
+      render({ skipSave: true });
+      return;
+    case "focus-entity":
+      if (s.open.settingsLayout === "off") s.open.settingsLayout = "sidebar";
+      s.open.entity = true;
+      render();
+      (sidebarEl.querySelector('[data-act="claims"]') as HTMLElement | null)?.focus();
+      return;
+    case "more-toggle": {
+      ev.stopPropagation();
+      if (moreMenuEl && moreBtnEl) {
+        const willOpen = moreMenuEl.hidden;
+        closePopovers();
+        moreMenuEl.hidden = !willOpen;
+        moreBtnEl.setAttribute("aria-expanded", String(willOpen));
+        if (willOpen) {
+          moreMenuEl.classList.remove("pf-more-menu-left");
+          const rect = moreMenuEl.getBoundingClientRect();
+          if (rect.left < 8) moreMenuEl.classList.add("pf-more-menu-left");
+          moreMenuEl.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+        }
+      }
+      return;
+    }
+    case "more-import": {
+      closeMoreMenu();
+      const picker = document.getElementById("pf-global-import-file") as HTMLInputElement | null;
+      if (picker) {
+        picker.value = "";
+        picker.click();
+      }
+      return;
+    }
+    case "more-export":
+      closeMoreMenu();
+      moreBtnEl?.focus();
+      if (v) exportFile(v, "toast");
+      return;
+    case "more-share-link":
+      closeMoreMenu();
+      moreBtnEl?.focus();
+      copyShareUrlAction("toast");
+      return;
+    case "scroll-top": {
+      const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const behavior: ScrollBehavior = reduced ? "auto" : "smooth";
+      if (fullscreen.isActive()) root.scrollTo({ top: 0, behavior });
+      else window.scrollTo({ top: 0, behavior });
+      return;
+    }
     // Jurisdictions
     case "base":
       return update((s) => {
-        s.base = input.type === "checkbox" ? (input.checked ? "pct" : "direct") : (v as State["base"]);
+        const nextBase = input.type === "checkbox" ? (input.checked ? "pct" : "direct") : (v as State["base"]);
+        s.base = nextBase;
+        if (nextBase === "pct") {
+          s.open.npeExpanded = true;
+          s.open.npeMinimized = false;
+          if (liveTotalEl) liveTotalEl.textContent = "PCT route enabled. Quick Compare opened.";
+        }
         syncLinkedDates(s);
       });
     case "ro":
@@ -1873,7 +2451,7 @@ function act(el: HTMLElement, ev: Event) {
     case "clear-offices":
       return update((s) => setOffices(s, []));
     case "remove-office": {
-      // Ignore the second click of a double-click at the same pointer coordinate so removing one chip never shifts & deletes a neighbor, while allowing sequential clicks on different offices.
+      // N15: Ignore the second click of a double-click at the same pointer coordinate so removing one chip never shifts & deletes a neighbor, while allowing sequential clicks on different offices.
       const nowMs = Date.now();
       const me = ev as { detail?: number; clientX?: number; clientY?: number } | undefined;
       const cx = typeof me?.clientX === "number" ? me.clientX : 0;
@@ -1944,7 +2522,7 @@ function act(el: HTMLElement, ev: Event) {
       return update((s) => {
         const field = (s as unknown as Record<string, { on: boolean; value: string }>)[k];
         field.on = input.checked;
-        // Ticking Earliest Publication Date defaults to priority + 18m (or filing + 18m), not today + 18m.
+        // N10: Ticking Earliest Publication Date defaults to priority + 18m (or filing + 18m), not today + 18m.
         if (k === "publication" && field.on) {
           const basePubAnchor = priorityDate(s) ?? filingDate(s) ?? ctx.asOf;
           field.value = addMonths(basePubAnchor, 18);
@@ -1966,6 +2544,7 @@ function act(el: HTMLElement, ev: Event) {
       return update((s) => {
         const f = (s as unknown as Record<string, { on: boolean; value: string }>)[k];
         f.value = rawVal;
+        s.open.datesCustomized = true;
         const specKey = k === "directFiling" ? "filing" : k === "pctFiling" || k === "priority" || k === "grant" || k === "disclosure" ? k : undefined;
         if (specKey) setFixedDateSpec(s, specKey, f.on, f.value);
       }, { deferRender: true });
@@ -1996,9 +2575,13 @@ function act(el: HTMLElement, ev: Event) {
     case "date-cascade": {
       const key = (document.getElementById("pf-dc-key") as HTMLSelectElement).value as ProjectDateKey;
       const expr = (document.getElementById("pf-dc-expr") as HTMLInputElement).value.trim();
-      const res = applyRelativeDateCascade(ctx.s, { [key]: expr }, ctx.asOf);
+      const draft = JSON.parse(JSON.stringify(ctx.s)) as State;
+      const res = applyRelativeDateCascade(draft, { [key]: expr }, ctx.asOf);
       if (res.error) return flash("pf-dc-expr", res.error);
-      return recompute();
+      return update((st) => {
+        applyRelativeDateCascade(st, { [key]: expr }, ctx.asOf);
+        st.open.datesCustomized = true;
+      });
     }
     case "disclosure-kind":
       return update((s) => {
@@ -2007,7 +2590,7 @@ function act(el: HTMLElement, ev: Event) {
     case "office-date-on":
       return update((s) => {
         const map = k === "filing" ? s.officeFiling : s.officePriority;
-        // Per-office Claimed Priority Date must default to the effective global priority date (not a stale 1-year-early field).
+        // N10: Per-office Claimed Priority Date must default to the effective global priority date (not stale 1-year-early field).
         if (input.checked) {
           map[v] =
             (k === "filing"
@@ -2130,8 +2713,6 @@ function act(el: HTMLElement, ev: Event) {
       });
     case "edit-estimate":
       return openEstimateEditor(v);
-    case "est-save":
-      return saveEstimate();
     case "est-reset": {
       const office = (document.getElementById("pf-est-form") as HTMLFormElement).dataset.office!;
       dialog.close();
@@ -2156,7 +2737,7 @@ function act(el: HTMLElement, ev: Event) {
         s.target = input.value;
       });
     case "fx-lookup": {
-      // Keep typed rates intact until each live rate actually succeeds.
+      // Keep typed rates intact until each live rate actually succeeds (H6).
       const prevManualKeys = Object.keys(s.manualRates);
       const targetAtStart = s.target;
       ctx.fx.errors = {};
@@ -2189,6 +2770,7 @@ function act(el: HTMLElement, ev: Event) {
         delete s.manualRates[v];
       });
     case "focus-fx":
+      if (s.open.settingsLayout === "off") s.open.settingsLayout = "sidebar";
       s.open.fx = true;
       render();
       (sidebarEl.querySelector('[data-act="manual-rate"]') as HTMLInputElement | null)?.focus();
@@ -2212,6 +2794,7 @@ function act(el: HTMLElement, ev: Event) {
       ctx.storageConflict = false;
       ctx.whatIf = undefined;
       ctx.s = loadState();
+      clearTransientPlanBanners(true);
       try {
         lastSavedStateJSON = localStorage.getItem(STORAGE_KEY) ?? undefined;
       } catch {
@@ -2292,15 +2875,13 @@ function act(el: HTMLElement, ev: Event) {
         s.translation = true;
         s.open.attorney = true;
       });
-    case "focus-ep-path":
-      ctx.s.open.dates = true;
-      ctx.s.open.epCompare = true;
-      render();
-      (sidebarEl.querySelector('[data-act="ep-mode"]') as HTMLElement | null)?.focus();
-      return;
     case "use-route":
       return update((s) => {
         s.base = v === "pct" ? "pct" : "direct";
+        if (s.base === "pct") {
+          s.open.npeExpanded = true;
+          s.open.npeMinimized = false;
+        }
         syncLinkedDates(s);
       });
     case "compare-use": {
@@ -2327,51 +2908,80 @@ function act(el: HTMLElement, ev: Event) {
       });
     }
     case "reset-backup": {
-      const msg = exportPlanBundleAction(false);
-      const fb = document.getElementById("pf-reset-feedback");
-      if (fb) {
-        fb.hidden = false;
-        fb.textContent = msg;
-      }
+      exportPlanBundleAction("toast", { includePrivate: true });
       return;
     }
     case "reset-inputs-only": {
-      dialog.close();
+      if (dialog.open) dialog.close();
+      captureUndoSnapshot();
       const preservedAnnotations = [...(ctx.s.annotations ?? [])];
       const preservedDeletedIds = [...(ctx.s.deletedIds ?? [])];
       const preservedPlanId = ctx.s.planId;
+      const preservedRules = structuredClone(ctx.s.rules);
+      const preservedMarkers = structuredClone(ctx.s.notes);
+      const preservedBundles = structuredClone(ctx.s.savedComparisons ?? []);
+      const preservedLayout = ctx.s.open.settingsLayout;
+      const preservedScenariosHidden = ctx.s.open.scenariosHidden;
       ctx.s = defaultState();
+      if (preservedLayout) ctx.s.open.settingsLayout = preservedLayout;
+      if (preservedScenariosHidden !== undefined) ctx.s.open.scenariosHidden = preservedScenariosHidden;
+      ctx.s.open.activeExample = "";
       ctx.s.annotations = preservedAnnotations;
       ctx.s.deletedIds = preservedDeletedIds;
       if (preservedPlanId) ctx.s.planId = preservedPlanId;
-      ctx.compare = { rows: [], stale: false, saved: [] };
+      ctx.s.rules = preservedRules;
+      ctx.s.notes = preservedMarkers;
+      ctx.s.savedComparisons = preservedBundles;
+      ctx.compare = { rows: [], stale: false, saved: [...preservedBundles] };
       ctx.whatIf = undefined;
       ctx.shareError = undefined;
       ctx.storageConflict = undefined;
+      lastSavedStateJSON = undefined;
       ctx.inputNotices = undefined;
       ctx.editingMarkerId = undefined;
+      ctx.restoredBanner = undefined;
+      ctx.resetSafeguardOpen = false;
+      ctx.activeHeroDrawer = undefined;
       ctx.timelineScrollLeft = 0;
       ctx.timelinePanOffsetDays = 0;
-      ctx.notesBarFeedback = `Reset plan settings while preserving ${preservedAnnotations.length} note${preservedAnnotations.length === 1 ? "" : "s"}.`;
+      const keptParts = [
+        preservedAnnotations.length ? `${preservedAnnotations.length} note${preservedAnnotations.length === 1 ? "" : "s"}` : "",
+        preservedMarkers.length ? `${preservedMarkers.length} marker${preservedMarkers.length === 1 ? "" : "s"}` : "",
+        countEdits(preservedRules) ? `${countEdits(preservedRules)} custom rule${countEdits(preservedRules) === 1 ? "" : "s"}` : "",
+        preservedBundles.length ? `${preservedBundles.length} saved bundle${preservedBundles.length === 1 ? "" : "s"}` : "",
+      ].filter(Boolean);
+      const keptSummary = keptParts.join(", ") || "saved items";
+      ctx.notesBarFeedback = `Reset plan settings while keeping ${keptSummary}.`;
       summaryDlg = defaultSummaryDialogState();
       recompute();
+      showToast(`Reset inputs to defaults (kept ${keptSummary}).`, true);
       return;
     }
     case "reset-confirm": {
-      dialog.close();
+      if (dialog.open) dialog.close();
+      captureUndoSnapshot();
+      const preservedLayout = ctx.s.open.settingsLayout;
+      const preservedScenariosHidden = ctx.s.open.scenariosHidden;
       ctx.s = resetState();
+      if (preservedLayout) ctx.s.open.settingsLayout = preservedLayout;
+      if (preservedScenariosHidden !== undefined) ctx.s.open.scenariosHidden = preservedScenariosHidden;
       ctx.compare = { rows: [], stale: false, saved: [] };
       ctx.whatIf = undefined;
       ctx.shareError = undefined;
       ctx.storageConflict = undefined;
+      lastSavedStateJSON = undefined;
       ctx.inputNotices = undefined;
       ctx.editingMarkerId = undefined;
+      ctx.restoredBanner = undefined;
+      ctx.resetSafeguardOpen = false;
+      ctx.activeHeroDrawer = undefined;
       ctx.timelineScrollLeft = 0;
       ctx.timelinePanOffsetDays = 0;
       ctx.notesBarFeedback = "";
       annDlg = defaultAnnotationsDialogState();
       summaryDlg = defaultSummaryDialogState();
       recompute();
+      showToast("Reset plan to defaults.", true);
       return;
     }
     case "expand-all":
@@ -2388,12 +2998,9 @@ function act(el: HTMLElement, ev: Event) {
         if (needed.some((c) => !ctx.fx.fetched[c] && !ctx.fx.errors[c])) void lookUpFX();
       }
       return;
-    case "compare-close":
-      s.open.compare = false;
-      return render();
     case "compare-save": {
       const saved = (s.savedComparisons ??= []);
-      if (saved.length >= 4) return flash(el.closest(".pf-panel"), "Up to four saved bundles. Remove one first.");
+      if (saved.length >= 4) return flash(el.closest(".pf-npe-slot, .pf-lens-card, .pf-panel"), "Up to four saved bundles. Remove one first.");
       const routeTag = s.base === "pct" ? "PCT" : "Direct";
       saved.push({
         name: `Bundle ${"ABCD"[saved.length]} (${routeTag})`,
@@ -2994,71 +3601,34 @@ function act(el: HTMLElement, ev: Event) {
       annDlg.lastDeleted = undefined;
       return renderAnnotationsModal();
     case "ann-export-plan":
-      annDlg.feedback = exportPlanBundleAction(false);
+      annDlg.feedback = exportPlanBundleAction("modal");
       annDlg.error = "";
       return renderAnnotationsModal();
     case "ann-export-plan-bar":
-      exportPlanBundleAction(true);
+      exportPlanBundleAction("bar");
       return;
     case "ann-export-notes":
-      annDlg.feedback = exportNotesFileAction(false);
+      annDlg.feedback = exportNotesFileAction("modal");
       annDlg.error = "";
       return renderAnnotationsModal();
     case "ann-export-notes-bar":
-      exportNotesFileAction(true);
+      exportNotesFileAction("bar");
       return;
     case "ann-export-packet":
-      annDlg.feedback = exportReviewPacketAction(false);
+      annDlg.feedback = exportReviewPacketAction("modal");
       annDlg.error = "";
       return renderAnnotationsModal();
     case "ann-export-packet-bar":
-      exportReviewPacketAction(true);
+      exportReviewPacketAction("bar");
       return;
     case "ann-share-url":
-      return copyShareUrlAction(false);
+      return copyShareUrlAction("modal");
     case "ann-share-url-bar":
-      return copyShareUrlAction(true);
+      return copyShareUrlAction("bar");
     case "ann-import-file": {
       const file = input.files?.[0];
       if (!file) return;
-      annDlg.viewMode = "all";
-      const sizeErr = checkImportFileByteLimit(file.size);
-      if (sizeErr) {
-        annDlg.error = sizeErr;
-        annDlg.feedback = "";
-        annDlg.pendingImport = undefined;
-        return renderAnnotationsModal();
-      }
-      void file.text().then((text) => {
-        try {
-          const kind = detectPlanFileKind(text);
-          if (kind === "ptplan") {
-            const bundle = decodePlanBundle(text);
-            const preview = previewAnnotationMerge(
-              ctx.s.annotations ?? [],
-              bundle.annotations,
-              bundle.deletedIds,
-              ctx.s.deletedIds ?? [],
-            );
-            annDlg.pendingImport = { kind, fileName: file.name, bundle, preview, resolutions: {} };
-          } else {
-            const notes = decodeNotesFile(text);
-            const preview = previewAnnotationMerge(
-              ctx.s.annotations ?? [],
-              notes.annotations,
-              notes.deletedIds,
-              ctx.s.deletedIds ?? [],
-            );
-            annDlg.pendingImport = { kind, fileName: file.name, notes, preview, resolutions: {} };
-          }
-          annDlg.error = "";
-          annDlg.feedback = "";
-        } catch (err) {
-          annDlg.error = err instanceof Error ? err.message : String(err);
-          annDlg.pendingImport = undefined;
-        }
-        renderAnnotationsModal();
-      });
+      handleImportFile(file);
       return;
     }
     case "ann-resolve": {
@@ -3111,6 +3681,8 @@ function act(el: HTMLElement, ev: Event) {
       }
       ctx.whatIf = undefined;
       ctx.s = applyPlanBundleToState(pending.bundle, ctx.s);
+      clearTransientPlanBanners(true);
+      ctx.compare = { rows: [], stale: false, saved: ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [] };
       syncISAForRO(ctx.s);
       ctx.s.annotations = mergedNotes;
       ctx.s.deletedIds = [...mergedTombstones.values()];
@@ -3131,7 +3703,7 @@ const releaseRootPointer = () => {
   if (!pendingPointerDownInRoot) return;
   pendingPointerDownInRoot = false;
   if (deferredNeedsRender) {
-    // Flush in a macrotask (`setTimeout(..., 0)`), NEVER `queueMicrotask`, so `click` always fires first.
+    // Flush in a macrotask (`setTimeout(..., 0)`), NEVER `queueMicrotask`, so `click` always fires first (H3).
     scheduleDeferredRender(0);
   }
 };
@@ -3156,14 +3728,14 @@ root.addEventListener("keydown", (ev) => {
 
 root.addEventListener("focusout", (ev) => {
   const rel = (ev as FocusEvent).relatedTarget;
-  pendingFocusTarget = rel instanceof HTMLElement && (sidebarEl.contains(rel) || mainEl.contains(rel)) ? rel : null;
+  pendingFocusTarget = rel instanceof HTMLElement && root.contains(rel) ? rel : null;
   const target = ev.target as HTMLElement | null;
   if (
     target instanceof HTMLInputElement &&
     target.type === "date" &&
     (target.dataset.act === "date-val" || target.dataset.act === "office-date")
   ) {
-    // Chrome fires `focusout` when advancing between shadow-DOM date segments (YYYY -> MM -> DD).
+    // H2: Chrome fires `focusout` when advancing between shadow-DOM date segments (YYYY -> MM -> DD).
     // Wait a microtask to confirm focus actually left the `<input type="date">` before committing or re-rendering.
     if (rel === target) return;
     queueMicrotask(() => {
@@ -3194,7 +3766,7 @@ root.addEventListener("change", (ev) => {
     (el.dataset.act === "date-val" || el.dataset.act === "office-date") &&
     typingDateInputs.has(el)
   ) {
-    // Wait until blur or Enter while the user is typing into the date input.
+    // Wait until blur or Enter while the user is typing into the date input (H2).
     return;
   }
   act(el, ev);
@@ -3207,18 +3779,67 @@ root.addEventListener(
     if (key && ctx.s.open[key] !== el.open) {
       ctx.s.open[key] = el.open;
       persistState(ctx.s);
-      if (key === "compare" && el.open && ctx.plan) {
-        runCompare();
-        render();
-      }
     }
   },
   true
 );
 
-// Sync tab switches with browser history so Back switches between tabs cleanly.
+function handleImportFile(file: File) {
+  annDlg.viewMode = "all";
+  const sizeErr = checkImportFileByteLimit(file.size);
+  if (sizeErr) {
+    annDlg.error = sizeErr;
+    annDlg.feedback = "";
+    annDlg.pendingImport = undefined;
+    renderAnnotationsModal();
+    return;
+  }
+  void file.text().then((text) => {
+    try {
+      const kind = detectPlanFileKind(text);
+      if (kind === "ptplan") {
+        const bundle = decodePlanBundle(text);
+        const preview = previewAnnotationMerge(
+          ctx.s.annotations ?? [],
+          bundle.annotations,
+          bundle.deletedIds,
+          ctx.s.deletedIds ?? [],
+        );
+        annDlg.pendingImport = { kind, fileName: file.name, bundle, preview, resolutions: {} };
+      } else {
+        const notes = decodeNotesFile(text);
+        const preview = previewAnnotationMerge(
+          ctx.s.annotations ?? [],
+          notes.annotations,
+          notes.deletedIds,
+          ctx.s.deletedIds ?? [],
+        );
+        annDlg.pendingImport = { kind, fileName: file.name, notes, preview, resolutions: {} };
+      }
+      annDlg.error = "";
+      annDlg.feedback = "";
+    } catch (err) {
+      annDlg.error = err instanceof Error ? err.message : String(err);
+      annDlg.pendingImport = undefined;
+    }
+    renderAnnotationsModal();
+  });
+}
+
+document.getElementById("pf-global-import-file")?.addEventListener("change", (ev) => {
+  const picker = ev.target as HTMLInputElement;
+  const file = picker.files?.[0];
+  picker.value = "";
+  if (file) {
+    pendingDialogOpener = moreBtnEl;
+    handleImportFile(file);
+  }
+});
+
+// N31: Sync tab switches with browser history so Back switches between tabs cleanly.
 function switchTabMode(mode: State["mode"], pushHistory = true) {
-  if (ctx.s.mode === mode && !ctx.s.open.grace) return;
+  const wasFull = ctx.s.open.settingsLayout === "full";
+  if (ctx.s.mode === mode && !ctx.s.open.grace && !wasFull) return;
   if (pushHistory && typeof history !== "undefined" && typeof history.pushState === "function") {
     try {
       history.pushState({ pfMode: mode }, "", location.pathname + location.search + location.hash);
@@ -3226,10 +3847,14 @@ function switchTabMode(mode: State["mode"], pushHistory = true) {
       /* ignore restricted history contexts */
     }
   }
-  update((s) => {
-    s.mode = mode;
-    s.open.grace = false;
-  });
+  update(
+    (s) => {
+      s.mode = mode;
+      s.open.grace = false;
+      if (s.open.settingsLayout === "full") s.open.settingsLayout = "sidebar";
+    },
+    { keepBanners: true },
+  );
 }
 
 document.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) =>
@@ -3241,49 +3866,161 @@ window.addEventListener("popstate", (ev) => {
     switchTabMode(mode, false);
   }
 });
-document.getElementById("pf-export")!.addEventListener("change", (ev) => {
-  const sel = ev.target as HTMLSelectElement;
-  if (sel.value) exportFile(sel.value);
-  sel.value = "";
-});
-function openResetDialog() {
-  const s = ctx.s;
-  const ruleCount = countEdits(s.rules);
-  const noteCount = s.annotations?.length ?? 0;
-  const markerCount = s.notes.length;
-  const savedCount = s.savedComparisons?.length ?? 0;
-  dialogBody.innerHTML = `<div class="pf-form" data-testid="reset-dialog">
-    <div class="pf-row pf-between">
-      <h3 class="pf-h2" id="pf-dialog-title">Reset Everything?</h3>
-      <button type="button" class="pf-btn" data-act="dialog-close">Cancel</button>
-    </div>
-    <p class="pf-small">Resetting clears all data saved in this browser and restores default settings, including:</p>
-    <ul class="pf-list pf-small">
-      <li>All selected jurisdictions, dates, entity inputs, and attorney/translation overrides</li>
-      <li>All custom fee, renewal, grace, and deadline rule edits (${ruleCount} active edit${ruleCount === 1 ? "" : "s"})</li>
-      <li>All review notes &amp; annotations (${noteCount} note${noteCount === 1 ? "" : "s"}) and custom timeline markers (${markerCount} marker${markerCount === 1 ? "" : "s"})</li>
-      <li>All saved comparison bundles (${savedCount} saved) and typed exchange rates</li>
-    </ul>
-    <p class="pf-good pf-small" id="pf-reset-feedback" role="status" hidden></p>
-    <div class="pf-row pf-between pf-wrap pf-gap">
-      <button type="button" class="pf-btn" data-act="reset-backup">Download Backup (.ptplan.json)</button>
-      <span class="pf-row pf-wrap">
-        <button type="button" class="pf-btn" data-act="dialog-close">Cancel</button>
-        ${noteCount > 0 ? `<button type="button" class="pf-btn" data-act="reset-inputs-only">Reset inputs only (keep ${noteCount} note${noteCount === 1 ? "" : "s"})</button>` : ""}
-        <button type="button" class="pf-btn pf-btn-danger" data-act="reset-confirm">Reset Everything</button>
-      </span>
-    </div>
-  </div>`;
-  openDialogModal();
+function closeMoreMenu() {
+  if (moreMenuEl) moreMenuEl.hidden = true;
+  if (moreBtnEl) moreBtnEl.setAttribute("aria-expanded", "false");
 }
 
-document.getElementById("pf-reset")!.addEventListener("click", () => {
-  openResetDialog();
+function requestReset() {
+  closeMoreMenu();
+  const s = ctx.s;
+  const hasSavedArtifacts =
+    (s.annotations?.length ?? 0) > 0 ||
+    countEdits(s.rules) > 0 ||
+    s.notes.length > 0 ||
+    (s.savedComparisons?.length ?? 0) > 0;
+  if (hasSavedArtifacts || ctx.storageConflict) {
+    ctx.resetSafeguardOpen = true;
+    render({ skipSave: true });
+    restoreSlotEl?.querySelector<HTMLElement>(".pf-reset-safeguard button")?.focus();
+    return;
+  }
+  captureUndoSnapshot();
+  const preservedLayout = ctx.s.open.settingsLayout;
+  const preservedScenariosHidden = ctx.s.open.scenariosHidden;
+  ctx.s = resetState();
+  if (preservedLayout) ctx.s.open.settingsLayout = preservedLayout;
+  if (preservedScenariosHidden !== undefined) ctx.s.open.scenariosHidden = preservedScenariosHidden;
+  ctx.compare = { rows: [], stale: false, saved: [] };
+  ctx.whatIf = undefined;
+  ctx.shareError = undefined;
+  ctx.storageConflict = undefined;
+  lastSavedStateJSON = undefined;
+  ctx.inputNotices = undefined;
+  ctx.editingMarkerId = undefined;
+  ctx.restoredBanner = undefined;
+  ctx.resetSafeguardOpen = false;
+  ctx.activeHeroDrawer = undefined;
+  ctx.timelineScrollLeft = 0;
+  ctx.timelinePanOffsetDays = 0;
+  ctx.notesBarFeedback = "";
+  annDlg = defaultAnnotationsDialogState();
+  summaryDlg = defaultSummaryDialogState();
+  recompute();
+  showToast("Reset plan to defaults.", true);
+}
+
+function loadExamplePlan(exampleId: string, { confirmOverwrite = true, withUndo = true } = {}) {
+  if (ctx.storageConflict) {
+    if (!confirm("Another browser tab saved newer changes. Loading a starter scenario will overwrite them. Continue?")) {
+      return;
+    }
+  }
+  const next = buildExampleState(exampleId);
+  if (!next) return;
+  if (ctx.cat) next.epMode = reconcileStateEPMode(next, ctx.cat.epMembership);
+  const hasCustomWork =
+    (ctx.s.annotations?.length ?? 0) > 0 ||
+    countEdits(ctx.s.rules) > 0 ||
+    (ctx.s.savedComparisons?.length ?? 0) > 0;
+  if (confirmOverwrite && !withUndo && hasCustomWork) {
+    if (!confirm("Load this example plan? Your current browser settings and notes will be replaced.")) {
+      return;
+    }
+  }
+  if (withUndo) {
+    captureUndoSnapshot();
+  }
+  const preservedLayout = ctx.s.open.settingsLayout === "full" ? "sidebar" : ctx.s.open.settingsLayout;
+  const preservedScenariosHidden = ctx.s.open.scenariosHidden;
+  next.open.activeExample = exampleId;
+  if (preservedLayout) next.open.settingsLayout = preservedLayout;
+  if (preservedScenariosHidden !== undefined) next.open.scenariosHidden = preservedScenariosHidden;
+  if (next.base === "pct") {
+    next.open.npeExpanded = true;
+    next.open.npeMinimized = false;
+  }
+  const meta = EXAMPLE_PLANS.find((e) => e.id === exampleId);
+  ctx.s = next;
+  ctx.compare = { rows: [], stale: false, saved: [] };
+  ctx.whatIf = undefined;
+  ctx.shareError = undefined;
+  ctx.storageConflict = undefined;
+  lastSavedStateJSON = undefined;
+  ctx.inputNotices = undefined;
+  ctx.editingMarkerId = undefined;
+  ctx.restoredBanner = undefined;
+  ctx.resetSafeguardOpen = false;
+  ctx.activeHeroDrawer = undefined;
+  ctx.timelineScrollLeft = 0;
+  ctx.timelinePanOffsetDays = 0;
+  ctx.notesBarFeedback = meta ? `Loaded example: ${meta.label}` : "";
+  annDlg = defaultAnnotationsDialogState();
+  summaryDlg = defaultSummaryDialogState();
+  recompute();
+  if (meta) showToast(`Loaded "${meta.label}".`, withUndo);
+}
+
+window.addEventListener("benchwork:load-example", (ev) => {
+  const detail = (ev as CustomEvent<{ id?: string }>).detail;
+  if (detail?.id) loadExamplePlan(detail.id, { confirmOverwrite: false, withUndo: true });
 });
-document.getElementById("pf-rules")!.addEventListener("click", () => {
+
+document.getElementById("pf-reset")?.addEventListener("click", () => {
+  requestReset();
+});
+document.getElementById("pf-rules")?.addEventListener("click", () => {
+  closeMoreMenu();
   if (ctx.cat) {
-    lastDialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    pendingDialogOpener = moreBtnEl;
     openRulesEditor();
+  }
+});
+document.getElementById("pf-splash-open")?.addEventListener("click", () => {
+  closeMoreMenu();
+});
+document.getElementById("pf-more-feedback")?.addEventListener("click", () => {
+  closeMoreMenu();
+});
+// WAI-ARIA keyboard navigation for #pf-more-menu and [role="tablist"] controls.
+moreMenuEl?.addEventListener("keydown", (ev) => {
+  if (!moreMenuEl || moreMenuEl.hidden) return;
+  const items = [...moreMenuEl.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')];
+  if (!items.length) return;
+  const idx = items.indexOf(document.activeElement as HTMLElement);
+  if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    items[(idx + 1 + items.length) % items.length]?.focus();
+  } else if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    items[(idx - 1 + items.length) % items.length]?.focus();
+  } else if (ev.key === "Home") {
+    ev.preventDefault();
+    items[0]?.focus();
+  } else if (ev.key === "End") {
+    ev.preventDefault();
+    items[items.length - 1]?.focus();
+  }
+});
+root.addEventListener("keydown", (ev) => {
+  const tab = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[role="tab"]');
+  if (!tab) return;
+  const list = tab.closest<HTMLElement>('[role="tablist"]');
+  if (!list) return;
+  const tabs = [...list.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled])')];
+  if (tabs.length < 2) return;
+  const idx = tabs.indexOf(tab);
+  let nextIdx = -1;
+  if (ev.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+  else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+  else if (ev.key === "Home") nextIdx = 0;
+  else if (ev.key === "End") nextIdx = tabs.length - 1;
+  if (nextIdx >= 0) {
+    ev.preventDefault();
+    const targetTab = tabs[nextIdx]!;
+    pendingFocusTarget = targetTab;
+    targetTab.focus();
+    targetTab.click();
   }
 });
 document.getElementById("pf-summary-open")?.addEventListener("click", () => {
@@ -3297,7 +4034,7 @@ document.getElementById("pf-notes-open")?.addEventListener("click", () => {
   annDlg.error = "";
   if (ctx.cat) renderAnnotationsModal();
 });
-// Fullscreen mode: native Fullscreen API with CSS viewport-fill fallback.
+// Fullscreen mode (modeled on Drivewell Benchwork): native Fullscreen API with CSS viewport-fill fallback.
 function syncViewportMeasurements() {
   const wrap = mainEl.querySelector<HTMLElement>(".pf-tl-canvas-wrap");
   if (wrap) {
@@ -3314,10 +4051,15 @@ const fullscreen = createFullscreenController({
   button: document.getElementById("pf-fullscreen"),
   appEl: root,
   bindButtonClick: false,
+  initialActive: document.documentElement.classList.contains("pf-fullscreen"),
   onLayoutChange: () => {
     syncViewportMeasurements();
+    syncHeroStickyObserver();
     if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => syncViewportMeasurements());
+      requestAnimationFrame(() => {
+        syncViewportMeasurements();
+        syncHeroStickyObserver();
+      });
     }
   },
 });
@@ -3329,11 +4071,24 @@ function closePopovers(except?: Node) {
     d.open = false;
     if (d.dataset.section) ctx.s.open[d.dataset.section] = false;
   });
+  const moreWrap = document.getElementById("pf-more-wrap");
+  if (moreMenuEl && !moreMenuEl.hidden && (!except || !moreWrap?.contains(except))) {
+    closeMoreMenu();
+  }
 }
 document.addEventListener("click", (ev) => closePopovers(ev.target as Node));
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape" || ev.defaultPrevented) return;
-  if (dialog.open) return;
+  const anyOtherDialogOpen = Boolean(
+    document.querySelector<HTMLDialogElement>("dialog[open]")
+  );
+  if (dialog.open || anyOtherDialogOpen) return;
+  if (moreMenuEl && !moreMenuEl.hidden) {
+    closeMoreMenu();
+    moreBtnEl?.focus();
+    ev.preventDefault();
+    return;
+  }
   const openPopovers = root.querySelectorAll<HTMLDetailsElement>("details.pf-pop[open]");
   if (openPopovers.length > 0) {
     const d = (document.activeElement as HTMLElement | null)?.closest("details.pf-pop[open]");
@@ -3519,9 +4274,10 @@ dialog.addEventListener("change", (ev) => {
   if (el && (el.tagName === "INPUT" || el.tagName === "SELECT")) act(el, ev);
 });
 
-async function hydrateFromLocationHash(triggerRecompute: boolean): Promise<void> {
+async function hydrateFromLocationHash(triggerRecompute: boolean): Promise<boolean> {
   const rawHash = location.hash;
-  if (!rawHash.startsWith("#plan=") || !ctx.cat) return;
+  if (!rawHash.startsWith("#plan=") || !ctx.cat) return false;
+  let loaded = false;
   try {
     if (!rawHash.startsWith(SHARE_URL_PREFIX)) {
       throw new Error("Unsupported or damaged #plan= link format.");
@@ -3533,12 +4289,15 @@ async function hydrateFromLocationHash(triggerRecompute: boolean): Promise<void>
     if (shouldLoad) {
       ctx.whatIf = undefined;
       ctx.s = applyPlanBundleToState(sharedBundle, ctx.s);
+      clearTransientPlanBanners(true);
+      ctx.compare = { rows: [], stale: false, saved: ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [] };
       syncISAForRO(ctx.s);
       ctx.s.offices = ctx.s.offices.filter((o) => ctx.cat.feeOffices.includes(o));
       ctx.s.muted = ctx.s.muted.filter((o) => ctx.s.offices.includes(o));
       reconcileEPStatesWithOffices(ctx.s);
       ctx.shareError = undefined;
       ctx.notesBarFeedback = `Loaded shared plan (${sharedBundle.annotations.length} shared note${sharedBundle.annotations.length === 1 ? "" : "s"}).`;
+      loaded = true;
     }
     history.replaceState(null, "", location.pathname + location.search);
     if (triggerRecompute) recompute();
@@ -3548,6 +4307,7 @@ async function hydrateFromLocationHash(triggerRecompute: boolean): Promise<void>
     statusEl.textContent = `Could not decode #plan= link: ${ctx.shareError}`;
     if (triggerRecompute) render();
   }
+  return loaded;
 }
 
 window.addEventListener("hashchange", () => {
@@ -3603,8 +4363,8 @@ window.addEventListener("focus", () => {
     syncISAForRO(ctx.s);
     ctx.s.offices = ctx.s.offices.filter((o) => cat.feeOffices.includes(o));
     reconcileEPStatesWithOffices(ctx.s);
-    await hydrateFromLocationHash(false);
-    // Seed initial browser history state so Back returns cleanly between tabs.
+    const hydratedFromHash = await hydrateFromLocationHash(false);
+    // Seed initial browser history state so Back returns cleanly between tabs (N31).
     if (typeof history !== "undefined" && typeof history.replaceState === "function") {
       try {
         history.replaceState({ pfMode: ctx.s.mode }, "", location.pathname + location.search + location.hash);
@@ -3612,10 +4372,13 @@ window.addEventListener("focus", () => {
         /* ignore */
       }
     }
-    recompute();
-    root.removeAttribute("aria-busy");
+    // Skip persisting untouched cold defaults so tomorrow's rollover never triggers a false restored banner.
+    const shouldSkipColdSave = !hydratedFromHash && !initialLoad.restoredNonDefault && !initialLoad.sanitizedNotice && lastSavedStateJSON === undefined;
+    recompute({ skipSave: shouldSkipColdSave });
   } catch (e) {
-    mainEl.innerHTML = `<div class="pf-callout error">The tool could not load its data: ${esc(e instanceof Error ? e.message : String(e))}. Reload the page to try again.</div>`;
+    mainEl.innerHTML = `<div class="pf-callout error" role="alert">The tool could not load its data: ${esc(e instanceof Error ? e.message : String(e))}. Reload the page to try again.</div>`;
+  } finally {
+    root.removeAttribute("aria-busy");
   }
 })();
 

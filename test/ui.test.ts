@@ -19,20 +19,26 @@ import {
 } from "../src/engine/index.ts";
 import type { Catalog, Ctx } from "../src/ui/ctx.ts";
 import { renderDeadlines } from "../src/ui/deadlines.ts";
+import { buildExampleState, EXAMPLE_PLANS } from "../src/ui/examples.ts";
 import { renderFees } from "../src/ui/fees.ts";
 import { coveredCountries, membershipSummary, resolveState } from "../src/ui/map.ts";
 import { renderSidebar } from "../src/ui/sidebar.ts";
+import { defaultSummaryDialogState, renderSummaryDialog } from "../src/ui/summary.ts";
 import {
   PRESETS,
+  applyPlanBundleToState,
   applyRelativeDateCascade,
   deadlineParams,
   defaultState,
   epGrantPath,
   epPathGuidanceFor,
+  isMeaningfullyCustomized,
+  migrateSavedState,
   offersSearchRequest,
   planParams,
   reconcileEPStatesWithOffices,
   reconcileStateEPMode,
+  stateToPlanBundle,
   toggleEPState,
   type State,
 } from "../src/ui/state.ts";
@@ -195,13 +201,15 @@ test("Early grant (< 2023-06-01) preserves chosen UP mode, shows notice, plans c
   assert.deepEqual(resolveState(ctx, "GB"), { kind: "regional", offices: ["EP"] });
 
   // Fees banner skips EP-UP from unverified offices when grant < 2023-06-01.
+  ctx.activeHeroDrawer = "schedules";
   const feesHtml = renderFees(ctx);
   assert.match(feesHtml, /EP: Classic Validation/);
-  assert.match(feesHtml, /Unverified schedules/);
-  assert.equal(/Unverified schedules[^<]*EP-UP/.test(feesHtml), false);
+  assert.match(feesHtml, /Unverified bundled schedules/);
+  assert.equal(/Unverified bundled schedules[^<]*EP-UP/.test(feesHtml), false);
 
   // Deadlines view also suppresses EP-UP unverified warning pre-2023-06-01.
   s.mode = "deadlines";
+  s.dlView = "list";
   s.offices = ["EP", "EP-UP"];
   const dlCtx = makeCtx(s);
   const dlHtml = renderDeadlines(dlCtx);
@@ -266,6 +274,7 @@ test("PCT settled office-date controls, HR missing-fee routeNotes, and CN holida
   assert.match(pctSide, /<span class="pf-tag">PCT<\/span>/);
   assert.match(pctSide, /data-act="clear-office-filing"/);
   assert.match(pctSide, /File directly in EP/);
+  pctCtx.activeHeroDrawer = "routenotes";
   const pctFees = renderFees(pctCtx);
   assert.match(pctFees, /class="warn"[^>]*>EP is on the PCT route/);
 
@@ -276,7 +285,9 @@ test("PCT settled office-date controls, HR missing-fee routeNotes, and CN holida
   hrState.epStates = ["HR"];
   hrState.directFiling = { on: true, value: "2023-01-10" };
   hrState.grant = { on: true, value: "2026-01-10" };
-  const hrFees = renderFees(makeCtx(hrState));
+  const hrCtx = makeCtx(hrState);
+  hrCtx.activeHeroDrawer = "routenotes";
+  const hrFees = renderFees(hrCtx);
   assert.match(hrFees, /no fees for HR/);
 
   // CN holiday calendar knownThrough horizon banner on deadlines & fees.
@@ -347,6 +358,8 @@ test("UI: relative DateSpec cascade helper, presets.json WIPO URL, and scenario 
   assert.ok(bad.error?.includes("invalid date expression"));
 
   s.open.compare = true;
+  s.open.npeExpanded = true;
+  s.open.npeTab = "tiers";
   const ctx = makeCtx(s);
   const sideHtml = renderSidebar(ctx);
   assert.match(sideHtml, /Relative Date Cascade/);
@@ -416,4 +429,103 @@ test("UI: PCT checkbox, route swap cue & dismissible tip, promoted direct filing
   // Dismissing tip hides it.
   s.open.pctRouteTipDismissed = true;
   assert.equal(/pf-route-tip/.test(renderSidebar(makeCtx(s))), false);
+});
+
+test("UI Wave 1: all 4 starter scenarios have zero date-order anomalies, zero UP downgrades, and zero rendered em dashes", () => {
+  for (const meta of EXAMPLE_PLANS) {
+    const ex = buildExampleState(meta.id);
+    assert.ok(ex, `example ${meta.id} should build`);
+    assert.equal(ex.open["map:timeline"], false, `${meta.id} should keep Deadlines map collapsed`);
+    ex.epMode = reconcileStateEPMode(ex, epMembership);
+    const ctx = makeCtx(ex);
+    const dlHtml = renderDeadlines(ctx);
+    const feesHtml = renderFees(ctx);
+    const sideHtml = renderSidebar(ctx);
+    assert.equal(/date-anomaly-banner/.test(dlHtml), false, `${meta.id} should have no date-order anomaly`);
+    assert.equal(/Unitary Patent doesn't cover/.test(sideHtml), false, `${meta.id} should not contradict its UP choice`);
+    assert.equal(/Unitary Patent alone omits/.test(sideHtml), false, `${meta.id} should not emit UP omission warning`);
+    assert.equal(/No filing date is given for the direct filing in US/.test(dlHtml), false, `${meta.id} should have US direct filing date`);
+    assert.equal(/\u2014/.test(feesHtml), false, `${meta.id} fees HTML must not render em dashes`);
+    assert.equal(/\u2014/.test(sideHtml), false, `${meta.id} sidebar HTML must not render em dashes`);
+    assert.equal(/\u2014/.test(dlHtml), false, `${meta.id} deadlines timeline HTML must not render em dashes`);
+
+    // Also verify List, Compact, and Email Draft views render zero em dashes.
+    for (const view of ["list", "compact"] as const) {
+      ex.dlView = view;
+      const viewHtml = renderDeadlines(makeCtx(ex));
+      assert.equal(/\u2014/.test(viewHtml), false, `${meta.id} deadlines ${view} HTML must not render em dashes`);
+    }
+    const blurbHtml = renderSummaryDialog(
+      { ...defaultSummaryDialogState(), tab: "blurb" },
+      { plan: ctx.plan, deadlines: ctx.dl, epRoutes: ctx.epRoutes },
+      ctx.asOf,
+    );
+    assert.equal(/\u2014/.test(blurbHtml), false, `${meta.id} email draft modal HTML must not render em dashes`);
+  }
+});
+
+test("UI Wave 1: Quick Compare WAI-ARIA tabs, Full Comparison deduplication, static Full Settings cards, rollover safety, and savedComparisons round-trip", () => {
+  // Quick Compare promoted in PCT mode uses proper WAI-ARIA tabs, and auto-collapses when Full Comparison is open.
+  const s = defaultState();
+  s.base = "pct";
+  s.open.npeExpanded = true;
+  s.open.npeTab = "route";
+  const pctFees = renderFees(makeCtx(s));
+  assert.match(pctFees, /role="tablist"/);
+  assert.match(pctFees, /id="pf-npe-tab-route" role="tab"[^>]*aria-selected="true"/);
+  assert.match(pctFees, /id="pf-npe-panel"[^>]*role="tabpanel"/);
+  assert.equal(/data-act="npe-tab"[^>]*aria-pressed/.test(pctFees), false);
+
+  s.open.feeLens = "compare";
+  const fullCompFees = renderFees(makeCtx(s));
+  assert.match(fullCompFees, /Showing full comparison below/);
+  assert.equal((fullCompFees.match(/data-demo="compare-scenarios"/g) ?? []).length, 1);
+
+  // Fullscreen Settings renders static non-collapsible section cards.
+  s.open.settingsLayout = "full";
+  const fullSide = renderSidebar(makeCtx(s));
+  assert.match(fullSide, /<section class="pf-card pf-card-static"/);
+  assert.equal(/<details class="pf-card"/.test(fullSide), false);
+
+  // Rollover-safe customization check: untouched yesterday state must NOT falsely report customized today.
+  const yesterday = defaultState();
+  yesterday.directFiling = { on: true, value: "2026-12-18" };
+  yesterday.pctFiling = { on: true, value: "2026-12-18" };
+  yesterday.priority = { on: false, value: "2025-12-18" };
+  yesterday.grant = { on: true, value: "2029-12-18" };
+  yesterday.disclosure = { on: false, value: "2026-12-18", kind: "existing" };
+  yesterday.publication = { on: false, value: "2028-06-18" };
+  assert.equal(isMeaningfullyCustomized(yesterday, defaultState()), false);
+
+  // Legacy V1 open flags migrate once to V2 Focused defaults and clear open.grace.
+  const migrated = migrateSavedState({
+    ...defaultState(),
+    open: { jur: true, phases: true, dates: true, years: true, entity: true, attorney: true, fx: true, grace: true },
+  });
+  assert.equal(migrated.open.phases, false);
+  assert.equal(migrated.open.grace, false);
+  assert.equal(migrated.open.v2DensityMigrated, true);
+
+  // savedComparisons round-trip through customScenarios in .ptplan.json bundle.
+  const withBundle = defaultState();
+  withBundle.savedComparisons = [
+    {
+      name: "Bundle A (Direct)",
+      offices: ["US", "EP"],
+      base: "direct",
+      ro: "WO.CA",
+      isa: "CA",
+      entity: "standard",
+      epMode: "undecided",
+      epStates: ["DE", "FR", "GB"],
+      officeRoutes: {},
+      attorney: false,
+      translation: false,
+    },
+  ];
+  const env = stateToPlanBundle(withBundle, "2026-12-19", [], true);
+  assert.equal(env.customScenarios.length, 1);
+  const restored = applyPlanBundleToState(env, defaultState());
+  assert.equal(restored.savedComparisons?.length, 1);
+  assert.equal(restored.savedComparisons?.[0]?.name, "Bundle A (Direct)");
 });
