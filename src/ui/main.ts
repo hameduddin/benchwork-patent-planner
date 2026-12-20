@@ -61,6 +61,17 @@ import { esc, escUi } from "./html.ts";
 import { formatMinor, parseRate } from "./money.ts";
 import { neededCurrencies, renderSidebar } from "./sidebar.ts";
 import {
+  ALL_TIP_IDS,
+  createTipsSessionState,
+  dismissTip,
+  ensureTipsSession,
+  renderQuickTipCard,
+  renderQuickTipIfActive,
+  resetAllTips,
+  resolveActiveTip,
+  type TipId,
+} from "./tips.ts";
+import {
   RECOVERY_STORAGE_KEY,
   STORAGE_KEY,
   activeOffices,
@@ -139,6 +150,7 @@ type EngineData = Awaited<ReturnType<typeof loadEngineData>>;
 const root = document.getElementById("pf-app")!;
 const sidebarEl = document.getElementById("pf-sidebar")!;
 const mainEl = document.getElementById("pf-main")!;
+const toolbarEl = root.querySelector<HTMLElement>(".pf-toolbar");
 const layoutEl = document.getElementById("pf-layout") ?? root.querySelector<HTMLElement>(".pf-layout");
 const stickyBarEl = document.getElementById("pf-sticky-bar");
 const restoreSlotEl = document.getElementById("pf-restore-slot");
@@ -207,6 +219,7 @@ const ctx: Ctx = {
   restoredBanner: initialLoad.restoredNonDefault
     ? { visible: true, summary: summarizeRestoredPlan(initialLoad.state) }
     : undefined,
+  tips: createTipsSessionState(initialLoad.state),
 };
 ctx.compare!.saved = ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [];
 let engine: EngineData;
@@ -865,8 +878,10 @@ function render(opts: { skipSave?: boolean } = {}) {
       </div>`,
     );
   }
+  const cmdkTipHtml = renderQuickTipIfActive(ctx, "cmdk-palette");
+  const cmdkSlotHtml = cmdkTipHtml ? `<div class="pf-qt-slot-cmdk">${cmdkTipHtml}</div>` : "";
   const mainBody = s.open.grace ? renderGrace(ctx) : s.mode === "fees" ? renderFees(ctx) : renderDeadlines(ctx);
-  mainEl.innerHTML = renderPrintSummary(s) + globalBanners.join("") + mainBody;
+  mainEl.innerHTML = renderPrintSummary(s) + globalBanners.join("") + cmdkSlotHtml + mainBody;
   if (Object.entries(s.open).some(([k, v]) => k.startsWith("map:") && v)) loadAtlas(getJSON, render);
   mountMaps(() => ctx, { countryClick: mapCountryClick, rerender: render });
   if (s.mode === "deadlines" && s.dlView === "timeline" && !s.open.grace) {
@@ -902,6 +917,13 @@ function render(opts: { skipSave?: boolean } = {}) {
         }, { compute: false });
       },
       onDragStart: (key) => {
+        if (dismissTip(ctx, "timeline-drag")) {
+          const tipSlot = mainEl.querySelector<HTMLElement>('[data-tl-tip-slot="1"]');
+          if (tipSlot) {
+            tipSlot.style.opacity = "0";
+            tipSlot.style.pointerEvents = "none";
+          }
+        }
         if (!ctx.whatIf) ctx.whatIf = createWhatIfState(ctx.s, ctx.asOf);
         ctx.whatIf.session.beginScrub(key);
         ctx.whatIf.draggingKey = key;
@@ -962,6 +984,13 @@ function render(opts: { skipSave?: boolean } = {}) {
         render();
       },
       onMarkerDrag: (markerId, rawISO, final) => {
+        if (dismissTip(ctx, "timeline-drag")) {
+          const tipSlot = mainEl.querySelector<HTMLElement>('[data-tl-tip-slot="1"]');
+          if (tipSlot) {
+            tipSlot.style.opacity = "0";
+            tipSlot.style.pointerEvents = "none";
+          }
+        }
         if (!ctx.whatIf) ctx.whatIf = createWhatIfState(ctx.s, ctx.asOf);
         if (!ctx.whatIf.markerGestureStarted) {
           ctx.whatIf.markerUndoStack.push({ ...ctx.whatIf.markerDrafts });
@@ -1011,6 +1040,7 @@ function render(opts: { skipSave?: boolean } = {}) {
   }
   rb?.classList.toggle("custom", n > 0);
   syncChromeAndSlots();
+  syncFloatingToolbarTip();
   updateNotesBadge();
   updateTotalAccessibilityAndMobileBar();
   syncHeroStickyObserver();
@@ -1173,6 +1203,85 @@ function syncChromeAndSlots() {
     }
   }
   renderToastSlot();
+}
+
+function positionFloatingToolbarTip(
+  tipEl: HTMLElement,
+  anchorBtn: HTMLElement,
+  tipId: "examples-collapsed" | "summary-email",
+) {
+  if (!toolbarEl) return;
+  const tbRect = toolbarEl.getBoundingClientRect();
+  const btnRect = anchorBtn.getBoundingClientRect();
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const maxW = Math.max(220, Math.min(360, vw - 24));
+  tipEl.style.width = `${maxW}px`;
+  tipEl.style.maxWidth = `${maxW}px`;
+  const tipWidth = tipEl.offsetWidth || maxW;
+  const desiredLeft = tipId === "summary-email" ? btnRect.right - tipWidth : btnRect.left;
+  const clampedViewportLeft = Math.max(12, Math.min(desiredLeft, vw - tipWidth - 12));
+  tipEl.style.left = `${Math.round(clampedViewportLeft - tbRect.left)}px`;
+  tipEl.style.top = `${Math.round(btnRect.bottom - tbRect.top + 10)}px`;
+
+  const btnCenter = btnRect.left + btnRect.width / 2;
+  if (tipId === "summary-email") {
+    const caretRight = Math.max(
+      18,
+      Math.min(tipWidth - 28, Math.round(clampedViewportLeft + tipWidth - btnCenter - 6)),
+    );
+    tipEl.style.setProperty("--caret-x", `${caretRight}px`);
+  } else {
+    const caretLeft = Math.max(
+      18,
+      Math.min(tipWidth - 28, Math.round(btnCenter - clampedViewportLeft - 6)),
+    );
+    tipEl.style.setProperty("--caret-x", `${caretLeft}px`);
+  }
+}
+
+function syncFloatingToolbarTip() {
+  if (!toolbarEl) return;
+  toolbarEl.querySelectorAll(".pf-qt-target-ring").forEach((el) => el.classList.remove("pf-qt-target-ring"));
+  const active = resolveActiveTip(ctx);
+  const existing = toolbarEl.querySelector<HTMLElement>(".pf-qt-float");
+  if (active !== "examples-collapsed" && active !== "summary-email") {
+    existing?.remove();
+    return;
+  }
+  const anchorId = active === "examples-collapsed" ? "pf-examples-reveal" : "pf-summary-open";
+  const anchorBtn = document.getElementById(anchorId);
+  if (!anchorBtn || anchorBtn.hidden) {
+    existing?.remove();
+    return;
+  }
+  anchorBtn.classList.add("pf-qt-target-ring");
+  let tipEl = existing;
+  const newlyInserted = !tipEl || tipEl.dataset.tipId !== active;
+  if (newlyInserted) {
+    existing?.remove();
+    toolbarEl.insertAdjacentHTML("beforeend", renderQuickTipCard(active, "pf-qt-float"));
+    tipEl = toolbarEl.querySelector<HTMLElement>(".pf-qt-float");
+  }
+  if (tipEl) {
+    positionFloatingToolbarTip(tipEl, anchorBtn, active);
+    if (newlyInserted && typeof requestAnimationFrame === "function") {
+      const activeId = active;
+      requestAnimationFrame(() => {
+        const liveTip = toolbarEl.querySelector<HTMLElement>(`.pf-qt-float[data-tip-id="${activeId}"]`);
+        const liveBtn = document.getElementById(anchorId);
+        if (liveTip && liveBtn && !liveBtn.hidden) {
+          positionFloatingToolbarTip(liveTip, liveBtn, activeId);
+        }
+      });
+    }
+  }
+}
+
+function replayQuickTips() {
+  resetAllTips(ctx);
+  persistState(ctx.s);
+  render({ skipSave: true });
+  showToast("Quick tips reset. Contextual tips will appear as you explore.", false);
 }
 
 function updateStickyBar() {
@@ -1551,6 +1660,7 @@ function update(fn: (s: State) => void, opts: { compute?: boolean; deferRender?:
   if (opts.compute !== false && !opts.keepBanners) {
     if (ctx.restoredBanner?.visible) ctx.restoredBanner = undefined;
     if (ctx.resetSafeguardOpen) ctx.resetSafeguardOpen = false;
+    ensureTipsSession(ctx).planEditCount += 1;
   }
   if (opts.compute !== false && !opts.keepBanners) ctx.s.open.activeExample = "";
   fn(ctx.s);
@@ -1591,6 +1701,7 @@ function addOffice(s: State, o: string) {
 
 /** World map click (WorldMapSectionCard.handleCountryClick). */
 function mapCountryClick(code: string, st: CountryState) {
+  dismissTip(ctx, "map-click");
   switch (st.kind) {
     case "included":
       return update((s) => {
@@ -1901,7 +2012,15 @@ function nowISOSeconds(): string {
 }
 
 function renderAnnotationsModal() {
-  dialogBody.innerHTML = renderAnnotationsDialog(ctx.s, annDlg);
+  const tips = ensureTipsSession(ctx);
+  tips.notesOpened = true;
+  tips.notesModalOpen = true;
+  const tipHtml = resolveActiveTip(ctx) === "notes-annotation" ? renderQuickTipCard("notes-annotation") : "";
+  if (tipHtml) {
+    root.querySelectorAll(".pf-qt").forEach((el) => el.remove());
+    toolbarEl?.querySelectorAll(".pf-qt-target-ring").forEach((el) => el.classList.remove("pf-qt-target-ring"));
+  }
+  dialogBody.innerHTML = renderAnnotationsDialog(ctx.s, annDlg, tipHtml);
   openDialogModal();
 }
 
@@ -2074,6 +2193,9 @@ function copyShareUrlAction(target: ShareFeedbackTarget = "modal") {
 }
 
 function renderSummaryModal() {
+  if (dismissTip(ctx, "summary-email")) {
+    syncFloatingToolbarTip();
+  }
   const input = buildSummaryContext();
   dialogBody.innerHTML = renderSummaryDialog(summaryDlg, input, ctx.asOf, summaryFeedback);
   openDialogModal();
@@ -2239,6 +2361,7 @@ function act(el: HTMLElement, ev: Event) {
       return;
     case "settings-layout": {
       const nextLayout = v === "full" || v === "off" ? v : "sidebar";
+      if (nextLayout === "off") ensureTipsSession(ctx).settingsOffTriggered = true;
       s.open.settingsLayout = nextLayout;
       render();
       syncViewportMeasurements();
@@ -2258,7 +2381,13 @@ function act(el: HTMLElement, ev: Event) {
     }
     case "scenarios-toggle": {
       const hiding = v === "hide";
+      const wasHidden = Boolean(s.open.scenariosHidden);
       s.open.scenariosHidden = hiding;
+      if (hiding && !wasHidden) {
+        ensureTipsSession(ctx).examplesJustCollapsed = true;
+      } else if (!hiding) {
+        dismissTip(ctx, "examples-collapsed");
+      }
       render();
       if (hiding) document.getElementById("pf-examples-reveal")?.focus();
       return;
@@ -2346,6 +2475,7 @@ function act(el: HTMLElement, ev: Event) {
     case "fee-lens": {
       const lens = v === "years" || v === "compare" || v === "notes" ? v : "offices";
       s.open.feeLens = lens;
+      if (lens === "notes") ensureTipsSession(ctx).notesOpened = true;
       if (lens === "compare") {
         s.open.compare = true;
         runCompare();
@@ -2412,15 +2542,21 @@ function act(el: HTMLElement, ev: Event) {
       return;
     }
     case "fee-filter-gate": {
+      dismissTip(ctx, "spend-gates");
       const nextGate = ctx.activeFeeFilter?.gate === v ? undefined : v;
       const label = el.dataset.label || v;
       ctx.activeFeeFilter = nextGate ? { gate: nextGate, label } : undefined;
       if (nextGate && ctx.plan) {
         s.open.feeLens = "offices";
+        let openedAny = false;
         for (const t of ctx.plan.officeTotals) {
           const hasMatch = ctx.plan.lines.some((l) => l.office === t.office && l.included && lineMatchesFeeFilter(l, ctx));
-          if (hasMatch) s.open[`office:${t.office}`] = true;
+          if (hasMatch) {
+            s.open[`office:${t.office}`] = true;
+            openedAny = true;
+          }
         }
+        if (openedAny) ensureTipsSession(ctx).officeEverExpanded = true;
       }
       render({ skipSave: true });
       return;
@@ -2432,10 +2568,15 @@ function act(el: HTMLElement, ev: Event) {
       ctx.activeFeeFilter = nextKind ? { kind: nextKind, label: labels[nextKind] } : undefined;
       if (nextKind && ctx.plan) {
         s.open.feeLens = "offices";
+        let openedAny = false;
         for (const t of ctx.plan.officeTotals) {
           const hasMatch = ctx.plan.lines.some((l) => l.office === t.office && l.included && lineMatchesFeeFilter(l, ctx));
-          if (hasMatch) s.open[`office:${t.office}`] = true;
+          if (hasMatch) {
+            s.open[`office:${t.office}`] = true;
+            openedAny = true;
+          }
         }
+        if (openedAny) ensureTipsSession(ctx).officeEverExpanded = true;
       }
       render({ skipSave: true });
       return;
@@ -2520,6 +2661,7 @@ function act(el: HTMLElement, ev: Event) {
         reconcileEPStatesWithOffices(s);
       });
     case "toggle-route":
+      dismissTip(ctx, "route-toggle");
       return update((s) => {
         s.officeRoutes[v] = routeFor(s, v) === "pctNationalPhase" ? "direct" : "pctNationalPhase";
         s.open.pctRouteTipDismissed = true;
@@ -2897,6 +3039,7 @@ function act(el: HTMLElement, ev: Event) {
         s.excluded = input.checked ? s.excluded.filter((x) => x !== v) : [...s.excluded, v];
       });
     case "toggle-paid":
+      dismissTip(ctx, "line-actions");
       return update((s) => {
         const cur = s.paidLines ?? [];
         s.paidLines = input.checked ? [...new Set([...cur, v])] : cur.filter((x) => x !== v);
@@ -2992,6 +3135,7 @@ function act(el: HTMLElement, ev: Event) {
       ctx.activeFeeFilter = undefined;
       ctx.timelineScrollLeft = 0;
       ctx.timelinePanOffsetDays = 0;
+      ensureTipsSession(ctx).planEditCount = 0;
       const keptParts = [
         preservedAnnotations.length ? `${preservedAnnotations.length} note${preservedAnnotations.length === 1 ? "" : "s"}` : "",
         preservedMarkers.length ? `${preservedMarkers.length} marker${preservedMarkers.length === 1 ? "" : "s"}` : "",
@@ -3026,6 +3170,7 @@ function act(el: HTMLElement, ev: Event) {
       ctx.activeFeeFilter = undefined;
       ctx.timelineScrollLeft = 0;
       ctx.timelinePanOffsetDays = 0;
+      ensureTipsSession(ctx).planEditCount = 0;
       ctx.notesBarFeedback = "";
       annDlg = defaultAnnotationsDialogState();
       summaryDlg = defaultSummaryDialogState();
@@ -3035,6 +3180,7 @@ function act(el: HTMLElement, ev: Event) {
     }
     case "expand-all":
     case "collapse-all":
+      if (a === "expand-all") ensureTipsSession(ctx).officeEverExpanded = true;
       return update((s) => {
         for (const t of ctx.plan?.officeTotals ?? []) s.open[`office:${t.office}`] = a === "expand-all";
       }, { compute: false });
@@ -3302,14 +3448,41 @@ function act(el: HTMLElement, ev: Event) {
       }, { compute: false });
     case "map-retry":
       return loadAtlas(getJSON, render, true);
-    case "toggle-open":
+    case "tip-dismiss": {
+      const tipId = v as TipId;
+      if (ALL_TIP_IDS.includes(tipId)) {
+        dismissTip(ctx, tipId);
+        if (tipId === "route-toggle") {
+          persistState(ctx.s);
+        }
+        if (tipId === "notes-annotation" && dialog.open && ctx.tips?.notesModalOpen) {
+          dialogBody.querySelector<HTMLElement>(".pf-qt-slot-notes")?.remove();
+          return;
+        }
+        render({ skipSave: tipId !== "route-toggle" });
+        if (tipId === "route-toggle") {
+          sidebarEl.querySelector<HTMLElement>(".pf-route:not(:disabled)")?.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
+    case "toggle-open": {
+      const nextOpen = !s.open[v];
+      if (v === "pctRouteTipDismissed") {
+        dismissTip(ctx, "route-toggle");
+      } else if ((v === "map:fees" || v === "map:timeline") && nextOpen) {
+        ensureTipsSession(ctx).mapEverOpened = true;
+      } else if (v.startsWith("formula:")) {
+        dismissTip(ctx, "line-actions");
+      }
       update((s) => {
-        s.open[v] = !s.open[v];
+        s.open[v] = nextOpen;
       }, { compute: false });
       if (v === "pctRouteTipDismissed") {
         sidebarEl.querySelector<HTMLElement>(".pf-route:not(:disabled)")?.focus({ preventScroll: true });
       }
       return;
+    }
     case "sum-tab":
       summaryDlg.tab = v === "blurb" ? "blurb" : "summary";
       summaryFeedback = "";
@@ -3472,6 +3645,7 @@ function act(el: HTMLElement, ev: Event) {
     case "ann-popover": {
       const anchor = el.dataset.anchor || "general:plan";
       const label = el.dataset.label || anchor;
+      if (anchor.startsWith("fee:")) dismissTip(ctx, "line-actions");
       annDlg.viewMode = "anchor";
       annDlg.focusAnchor = anchor;
       annDlg.focusLabel = label;
@@ -3488,11 +3662,13 @@ function act(el: HTMLElement, ev: Event) {
       annDlg.error = "";
       return renderAnnotationsModal();
     case "ann-sharesafe-bar":
+      dismissTip(ctx, "notes-annotation");
       annDlg.shareSafeExport = input.checked;
       ctx.shareSafeExport = input.checked;
       ctx.notesBarFeedback = "";
       return render();
     case "ann-sharesafe":
+      dismissTip(ctx, "notes-annotation");
       captureAnnotationDraft();
       annDlg.shareSafeExport = input.checked;
       ctx.shareSafeExport = input.checked;
@@ -3532,6 +3708,7 @@ function act(el: HTMLElement, ev: Event) {
         nowISO: nowISOSeconds(),
       });
       ctx.s.annotations = [...(ctx.s.annotations ?? []), ann];
+      dismissTip(ctx, "notes-annotation");
       clearAnnotationDraft();
       persistState(ctx.s);
       render();
@@ -3557,6 +3734,7 @@ function act(el: HTMLElement, ev: Event) {
       const res = updateAnnotationBody(ctx.s.annotations ?? [], v, nextBody, nowISOSeconds());
       if (res.updated) {
         ctx.s.annotations = res.annotations;
+        dismissTip(ctx, "notes-annotation");
         persistState(ctx.s);
         render();
         annDlg.editingId = undefined;
@@ -3569,6 +3747,7 @@ function act(el: HTMLElement, ev: Event) {
       const res = toggleAnnotationVisibility(ctx.s.annotations ?? [], v, nowISOSeconds());
       if (res.updated) {
         ctx.s.annotations = res.annotations;
+        dismissTip(ctx, "notes-annotation");
         persistState(ctx.s);
         render();
         annDlg.error = "";
@@ -3836,6 +4015,16 @@ root.addEventListener(
     if (key && ctx.s.open[key] !== el.open) {
       ctx.s.open[key] = el.open;
       persistState(ctx.s);
+      if (key.startsWith("office:")) {
+        if (el.open) {
+          ensureTipsSession(ctx).officeEverExpanded = true;
+          if (resolveActiveTip(ctx) === "line-actions") {
+            render({ skipSave: true });
+          }
+        } else if (mainEl.querySelector('[data-tip-id="line-actions"]')) {
+          render({ skipSave: true });
+        }
+      }
     }
   },
   true
@@ -3905,6 +4094,9 @@ function switchTabMode(mode: State["mode"], pushHistory = true) {
     }
   }
   ctx.activeFeeFilter = undefined;
+  if (mode === "deadlines") {
+    ensureTipsSession(ctx).deadlinesVisited = true;
+  }
   update(
     (s) => {
       s.mode = mode;
@@ -3991,10 +4183,13 @@ function loadExamplePlan(exampleId: string, { confirmOverwrite = true, withUndo 
     captureUndoSnapshot();
   }
   const preservedLayout = ctx.s.open.settingsLayout === "full" ? "sidebar" : ctx.s.open.settingsLayout;
+  const wasExamplesVisible = !ctx.s.open.scenariosHidden;
   next.open.activeExample = exampleId;
   if (preservedLayout) next.open.settingsLayout = preservedLayout;
   // Auto-recede the top scenario strip into the Examples button once a starter scenario is chosen.
   next.open.scenariosHidden = true;
+  if (wasExamplesVisible) ensureTipsSession(ctx).examplesJustCollapsed = true;
+  if (next.mode === "deadlines") ensureTipsSession(ctx).deadlinesVisited = true;
   next.open.npeExpanded = false;
   next.open.npeMinimized = false;
   const meta = EXAMPLE_PLANS.find((e) => e.id === exampleId);
@@ -4094,7 +4289,12 @@ document.getElementById("pf-notes-open")?.addEventListener("click", () => {
 });
 const commandPalette = createCommandPalette({
   getCtx: () => ctx,
-  onBeforeOpen: () => closePopovers(),
+  onBeforeOpen: () => {
+    closePopovers();
+    if (dismissTip(ctx, "cmdk-palette")) {
+      render({ skipSave: true });
+    }
+  },
   actions: {
     toggleOffice: (code) =>
       update((s) => {
@@ -4116,6 +4316,7 @@ const commandPalette = createCommandPalette({
     switchFeeLens: (lens) => {
       if (ctx.s.mode !== "fees") switchTabMode("fees", true);
       ctx.s.open.feeLens = lens;
+      if (lens === "notes") ensureTipsSession(ctx).notesOpened = true;
       if (lens === "compare") {
         ctx.s.open.compare = true;
         runCompare();
@@ -4132,11 +4333,14 @@ const commandPalette = createCommandPalette({
       update(
         (s) => {
           const key = s.mode === "deadlines" ? "map:timeline" : "map:fees";
-          s.open[key] = !s.open[key];
+          const nextOpen = !s.open[key];
+          s.open[key] = nextOpen;
+          if (nextOpen) ensureTipsSession(ctx).mapEverOpened = true;
         },
         { compute: false },
       ),
     setSettingsLayout: (layout) => {
+      if (layout === "off") ensureTipsSession(ctx).settingsOffTriggered = true;
       ctx.s.open.settingsLayout = layout;
       render();
       syncViewportMeasurements();
@@ -4173,6 +4377,7 @@ const commandPalette = createCommandPalette({
       annDlg.error = "";
       if (ctx.cat) renderAnnotationsModal();
     },
+    resetTips: () => replayQuickTips(),
     requestReset: () => requestReset(),
   },
 });
@@ -4189,6 +4394,22 @@ if (moreMenuEl && !document.getElementById("pf-cmdk-open")) {
   });
   moreMenuEl.prepend(cmdkBtn);
 }
+if (moreMenuEl && !document.getElementById("pf-tips-reset")) {
+  const tipsBtn = document.createElement("button");
+  tipsBtn.type = "button";
+  tipsBtn.className = "pf-more-item";
+  tipsBtn.id = "pf-tips-reset";
+  tipsBtn.setAttribute("role", "menuitem");
+  tipsBtn.innerHTML = '<span>Show tips again</span><span class="pf-more-meta">9 tips</span>';
+  tipsBtn.addEventListener("click", () => {
+    closeMoreMenu();
+    replayQuickTips();
+  });
+  const resetEl = document.getElementById("pf-reset");
+  if (resetEl && resetEl.parentElement === moreMenuEl) moreMenuEl.insertBefore(tipsBtn, resetEl);
+  else moreMenuEl.appendChild(tipsBtn);
+}
+window.addEventListener("resize", () => syncFloatingToolbarTip());
 // Fullscreen mode (modeled on Drivewell Benchwork): native Fullscreen API with CSS viewport-fill fallback.
 function syncViewportMeasurements() {
   const wrap = mainEl.querySelector<HTMLElement>(".pf-tl-canvas-wrap");
@@ -4446,6 +4667,11 @@ function handleDialogInlineEscape(): boolean {
 dialog.addEventListener("close", () => {
   captureOpenNoteDraft();
   annDlg.editingId = undefined;
+  const wasNotesModal = Boolean(ctx.tips?.notesModalOpen);
+  if (ctx.tips) ctx.tips.notesModalOpen = false;
+  if (wasNotesModal && ctx.cat) {
+    render({ skipSave: true });
+  }
   const opener = lastDialogOpener;
   lastDialogOpener = null;
   if (opener?.isConnected) opener.focus({ preventScroll: true });
@@ -4535,7 +4761,15 @@ dialog.addEventListener("click", (ev) => {
   } else if (ev.target === dialog && downOnBackdrop) dialog.close();
 });
 dialog.addEventListener("change", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-act]");
+  const rawTarget = ev.target as HTMLElement | null;
+  if (rawTarget?.id === "pf-ann-vis") {
+    annDlg.draftVisibility = (rawTarget as HTMLSelectElement).value as AnnotationVisibility;
+    if (dismissTip(ctx, "notes-annotation")) {
+      dialogBody.querySelector<HTMLElement>(".pf-qt-slot-notes")?.remove();
+    }
+    return;
+  }
+  const el = rawTarget?.closest<HTMLElement>("[data-act]");
   if (el && (el.tagName === "INPUT" || el.tagName === "SELECT")) act(el, ev);
 });
 

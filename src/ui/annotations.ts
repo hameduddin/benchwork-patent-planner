@@ -341,7 +341,7 @@ function renderAnnotationCard(ann: PlanAnnotation, editingId: string | undefined
   </article>`;
 }
 
-export function renderAnnotationsDialog(s: State, dlg: AnnotationsDialogState): string {
+export function renderAnnotationsDialog(s: State, dlg: AnnotationsDialogState, tipHtml = ""): string {
   const all = s.annotations ?? [];
   const isAnchorView = dlg.viewMode === "anchor" && Boolean(dlg.focusAnchor);
   const scoped = isAnchorView
@@ -408,6 +408,7 @@ export function renderAnnotationsDialog(s: State, dlg: AnnotationsDialogState): 
       <h3 class="pf-h2" id="pf-dialog-title">${esc(headerTitle)}</h3>
       <button type="button" class="pf-btn" data-act="dialog-close">Close</button>
     </div>
+    ${tipHtml ? `<div class="pf-qt-slot-notes">${tipHtml}</div>` : ""}
     ${topActions}
     ${undoToast}
     ${dlg.feedback ? `<p class="pf-good pf-small" role="status">${esc(dlg.feedback)}</p>` : ""}

@@ -37,6 +37,7 @@ import {
 } from "../engine/index.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./html.ts";
+import { renderQuickTipIfActive } from "./tips.ts";
 import { prettyDate } from "./dates.ts";
 import { formatMinor } from "./money.ts";
 import { CLOSED_PCT, NON_PCT, grantDate, nationalOffices } from "./state.ts";
@@ -224,6 +225,10 @@ export function renderMapCard(ctx: Ctx, mode: MapMode, opts: { embedded?: boolea
         <div class="pf-map-tip" hidden></div>
         <span class="pf-map-attr">Map: Natural Earth 110m</span>
       </div>`;
+    }
+    const mapTip = renderQuickTipIfActive(ctx, "map-click");
+    if (mapTip) {
+      body = `<div class="pf-qt-slot-map">${mapTip}</div>` + body;
     }
   }
   if (opts.embedded) {

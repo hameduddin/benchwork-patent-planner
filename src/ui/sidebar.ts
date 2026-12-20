@@ -11,6 +11,7 @@ import { officeName, type Ctx } from "./ctx.ts";
 import { prettyDate } from "./dates.ts";
 import { card, checkbox, esc, escUi, link, seg } from "./html.ts";
 import { formatMinor } from "./money.ts";
+import { renderQuickTipIfActive } from "./tips.ts";
 import {
   ATTORNEY_CURRENCIES,
   CLOSED_PCT,
@@ -205,16 +206,7 @@ function jurisdictions(ctx: Ctx, forceOpen = false): string {
   if (!nat.length) {
     out += `<p class="pf-muted pf-small">No offices selected. Type above to add an office or preset.</p>`;
   } else {
-    if (pct && !s.open.pctRouteTipDismissed) {
-      out += `<div class="pf-route-tip pf-tip-ink" role="note">
-        <span class="pf-tip-ic" aria-hidden="true">✦</span>
-        <div class="pf-tip-body">
-          <span class="pf-tip-kicker">Quick tip</span>
-          Click <strong>PCT ⇄</strong> or <strong>Direct ⇄</strong> on any jurisdiction below to mix routes. Faded badges cannot be changed.
-        </div>
-        <button type="button" class="pf-tip-cta nowrap" data-act="toggle-open" data-v="pctRouteTipDismissed">Got it</button>
-      </div>`;
-    }
+    out += renderQuickTipIfActive(ctx, "route-toggle", "pf-qt-sidebar pf-route-tip");
     out += `<div class="pf-chips">${nat
       .map((o) => {
         const muted = s.muted.includes(o);

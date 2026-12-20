@@ -154,7 +154,6 @@
 .pf-route:disabled { box-shadow: none; background: transparent; border-style: dashed; }
 .pf-route-swap { font-size: 10px; opacity: 0.72; }
 .pf-route:hover:not(:disabled) .pf-route-swap { opacity: 1; }
-.pf-route-tip { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.45rem; padding: 0.35rem 0.55rem; }
 .pf-yr { min-width: 2.6rem; }
 
 /* Results */
@@ -1931,96 +1930,168 @@ button.pf-schip.on {
   font-weight: 700;
 }
 
-/* 4. Option A: Contrast-Polarity Inverted Deep-Ink Tip + Caret */
-.pf-tip-ink {
+/* 4. Option A: Contextual Quick Tips System (1-at-a-Time Queue + Directional Carets) */
+:root,
+.pf-app,
+.pf-dialog {
+  --pf-tip-bg: #1b2528;
+  --pf-tip-border: #2e3e43;
+  --pf-tip-ink: #f2f5f5;
+  --pf-tip-muted: #c2d1d2;
+  --pf-tip-accent: #56d6cc;
+  --pf-tip-btn-bg: #f2f5f5;
+  --pf-tip-btn-ink: #162023;
+  --pf-tip-shadow: 0 12px 28px rgb(15 24 27 / 0.24), 0 2px 6px rgb(15 24 27 / 0.16);
+}
+[data-theme="dark"],
+[data-theme="dark"] .pf-app,
+[data-theme="dark"] .pf-dialog,
+.pf-app[data-theme="dark"],
+.pf-dialog[data-theme="dark"] {
+  --pf-tip-bg: #ebe9e1;
+  --pf-tip-border: #d2cec0;
+  --pf-tip-ink: #182225;
+  --pf-tip-muted: #3c4b4f;
+  --pf-tip-accent: #156d6b;
+  --pf-tip-btn-bg: #182225;
+  --pf-tip-btn-ink: #f4f6f6;
+  --pf-tip-shadow: 0 14px 32px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.35);
+}
+
+.pf-qt {
   position: relative;
+  background: var(--pf-tip-bg);
+  color: var(--pf-tip-ink);
+  border: 1px solid var(--pf-tip-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: var(--pf-tip-shadow);
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 9px 11px;
-  margin-bottom: 6px;
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.4;
-  background: #1b2528;
-  color: #f2f5f5;
-  border: 1px solid rgb(255 255 255 / 0.12);
-  box-shadow: 0 8px 22px -6px rgb(22 28 30 / 0.26);
-  animation: pfTipEnter 180ms ease-out;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: min(440px, 100%);
+  width: fit-content;
+  z-index: 20;
+  box-sizing: border-box;
+  animation: pfQtIn 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.pf-tip-ink::after {
-  content: "";
+.pf-qt.pf-qt-sidebar {
+  width: 100%;
+  max-width: 100%;
+  margin-bottom: 8px;
+}
+.pf-qt-slot-gates { margin: 4px 0 8px; }
+.pf-qt-slot-map { display: flex; justify-content: center; margin: 2px 0 10px; }
+.pf-qt-slot-line { margin: 4px 0.75rem 8px; }
+.pf-qt-slot-timeline { display: flex; justify-content: center; margin: 4px 0 10px; }
+.pf-qt-slot-cmdk { margin-bottom: 2px; }
+.pf-qt-slot-notes { margin-bottom: 10px; }
+.pf-qt-float {
   position: absolute;
-  left: 24px;
-  bottom: -6px;
-  width: 10px;
-  height: 10px;
-  transform: rotate(45deg);
-  background: #1b2528;
-  border-right: 1px solid rgb(255 255 255 / 0.12);
-  border-bottom: 1px solid rgb(255 255 255 / 0.12);
+  z-index: 55;
+  max-width: min(360px, calc(100vw - 24px));
+  width: min(360px, calc(100vw - 24px));
+  margin: 0;
 }
-.pf-tip-ic {
-  color: #56d6cc;
-  flex-shrink: 0;
-  margin-top: 1px;
-  font-size: 12.5px;
+.pf-qt-target-ring {
+  box-shadow: 0 0 0 2px var(--accent) !important;
+  border-color: var(--accent) !important;
 }
-.pf-tip-body { flex: 1; min-width: 0; }
-.pf-tip-kicker {
-  display: block;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
+
+.pf-qt-body { flex: 1; min-width: 0; }
+.pf-qt-eye {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #56d6cc;
-  margin-bottom: 2px;
+  color: var(--pf-tip-accent);
+  margin-bottom: 3px;
 }
-.pf-tip-cta {
+.pf-qt-text {
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: var(--pf-tip-ink);
+  margin: 0;
+}
+.pf-qt-text strong,
+.pf-qt-text kbd {
+  font-weight: 650;
+  color: var(--pf-tip-ink);
+}
+.pf-qt-text kbd {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--pf-tip-border);
+  background: rgb(128 128 128 / 0.18);
+}
+.pf-qt-gotit {
+  flex-shrink: 0;
+  background: var(--pf-tip-btn-bg);
+  color: var(--pf-tip-btn-ink);
   border: 0;
   border-radius: 999px;
-  padding: 3px 10px;
-  min-height: 24px;
-  font-size: 11px;
-  font-weight: 600;
-  background: #f2f5f5;
-  color: #161c1e;
-  align-self: center;
+  padding: 5px 12px;
+  min-height: 26px;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  line-height: 1.25;
+  transition: opacity 120ms ease, transform 120ms ease;
 }
-.pf-tip-cta:hover { opacity: 0.9; }
-.pf-tip-ink .pf-tip-cta:focus-visible { outline: 2px solid #56d6cc; outline-offset: 2px; }
+.pf-qt-gotit:hover { opacity: 0.9; transform: translateY(-1px); }
+.pf-qt-gotit:focus-visible { outline: 2px solid var(--pf-tip-accent); outline-offset: 2px; }
 
-/* Dark Mode Warm-Stone Inversion (capped below #fff to avoid halation) */
-[data-theme="dark"] .pf-tip-ink {
-  background: #e8e6de;
-  color: #161c1e;
-  border-color: rgb(22 28 30 / 0.16);
-  box-shadow: 0 10px 26px -6px rgb(0 0 0 / 0.5);
+/* Directional Carets */
+.pf-qt::after {
+  content: "";
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  background: var(--pf-tip-bg);
+  border: 1px solid var(--pf-tip-border);
+  transform: rotate(45deg);
+  pointer-events: none;
 }
-[data-theme="dark"] .pf-tip-ink::after {
-  background: #e8e6de;
-  border-right-color: rgb(22 28 30 / 0.16);
-  border-bottom-color: rgb(22 28 30 / 0.16);
+.pf-qt.caret-down::after {
+  bottom: -6px;
+  left: var(--caret-x, 28px);
+  border-top: 0;
+  border-left: 0;
 }
-[data-theme="dark"] .pf-tip-ic,
-[data-theme="dark"] .pf-tip-kicker {
-  color: #156361;
+.pf-qt.caret-down-center::after {
+  bottom: -6px;
+  left: 50%;
+  margin-left: -6px;
+  border-top: 0;
+  border-left: 0;
 }
-[data-theme="dark"] .pf-tip-cta {
-  background: #161c1e;
-  color: #e8e6de;
+.pf-qt.caret-up::after {
+  top: -6px;
+  left: var(--caret-x, 28px);
+  border-bottom: 0;
+  border-right: 0;
 }
-[data-theme="dark"] .pf-tip-ink .pf-tip-cta:focus-visible {
-  outline: 2px solid #156361;
-  outline-offset: 2px;
+.pf-qt.caret-up-right::after {
+  top: -6px;
+  right: var(--caret-x, 34px);
+  border-bottom: 0;
+  border-right: 0;
 }
-@keyframes pfTipEnter {
+
+@keyframes pfQtIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pf-tip-ink { animation: none !important; }
+  .pf-qt { animation: none !important; }
+  .pf-qt-gotit { transition: none !important; }
 }
 
 /* 5. Flattened Jurisdiction Chips (hover/focus reveal on secondary controls) */
@@ -2499,7 +2570,7 @@ button.pf-schip.on {
 }
 
 @media print {
-  .pf-tip-ink, .pf-jur-combo, .pf-map-pill-btn, .pf-filter-banner, .pf-line-hover-acts, .pf-notices-btn, .pf-gate-npe-btn, .pf-cmdk-dialog { display: none !important; }
+  .pf-qt, .pf-qt-float, .pf-qt-slot-gates, .pf-qt-slot-map, .pf-qt-slot-line, .pf-qt-slot-timeline, .pf-qt-slot-cmdk, .pf-qt-slot-notes, .pf-jur-combo, .pf-map-pill-btn, .pf-filter-banner, .pf-line-hover-acts, .pf-notices-btn, .pf-gate-npe-btn, .pf-cmdk-dialog { display: none !important; }
   .pf-app .pf-gate-filter-btn { display: flex !important; }
 }
 

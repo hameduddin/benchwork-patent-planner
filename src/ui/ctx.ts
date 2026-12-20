@@ -8,6 +8,7 @@ import type {
   PresetsTable,
 } from "../engine/index.ts";
 import type { SavedComparisonBundle, State } from "./state.ts";
+import type { TipsSessionState } from "./tips.ts";
 import type { TimelineWhatIfState } from "./timelineCanvas.ts";
 import type { TimelineLayoutMilestone, TimelineLayoutSnapshot } from "../engine/index.ts";
 import type { DeadlinesReport, FeeSourceEntry, FXRate, PlanReport } from "./types.ts";
@@ -132,6 +133,8 @@ export interface Ctx {
   };
   /** Transient bottom toast with optional 1-click Undo snapshot. */
   toast?: { message: string; canUndo?: boolean };
+  /** Contextual Quick Tips session state (1-at-a-time queue + dismissed set). */
+  tips?: TipsSessionState;
 }
 
 export function officeName(cat: Catalog, code: string): string {

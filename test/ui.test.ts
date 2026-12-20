@@ -25,12 +25,27 @@ import {
   shouldHandleCommandPaletteShortcut,
   type CommandPaletteActions,
 } from "../src/ui/commandPalette.ts";
+import { defaultAnnotationsDialogState, renderAnnotationsDialog } from "../src/ui/annotations.ts";
 import { renderDeadlines } from "../src/ui/deadlines.ts";
 import { buildExampleState, EXAMPLE_PLANS } from "../src/ui/examples.ts";
 import { lineGateKey, lineMatchesFeeFilter, renderFees } from "../src/ui/fees.ts";
-import { coveredCountries, membershipSummary, resolveState } from "../src/ui/map.ts";
+import { coveredCountries, membershipSummary, renderMapCard, resolveState } from "../src/ui/map.ts";
 import { renderSidebar } from "../src/ui/sidebar.ts";
 import { defaultSummaryDialogState, renderSummaryDialog } from "../src/ui/summary.ts";
+import {
+  ALL_TIP_IDS,
+  QUICK_TIPS,
+  TIPS_STORAGE_KEY,
+  createTipsSessionState,
+  dismissTip,
+  loadDismissedTips,
+  renderQuickTipCard,
+  renderQuickTipIfActive,
+  resetAllTips,
+  resolveActiveTip,
+  type TipId,
+  type TipStorage,
+} from "../src/ui/tips.ts";
 import {
   PRESETS,
   applyPlanBundleToState,
@@ -408,7 +423,7 @@ test("UI: PCT checkbox, route swap cue & dismissible tip, promoted direct filing
   const tipIdx = pctSide.indexOf("pf-route-tip");
   const chipsIdx = pctSide.indexOf('<div class="pf-chips">');
   assert.ok(tipIdx > 0 && tipIdx < chipsIdx, "route tip should appear before jurisdiction chips");
-  assert.match(pctSide, /data-act="toggle-open" data-v="pctRouteTipDismissed"/);
+  assert.match(pctSide, /data-act="tip-dismiss" data-v="route-toggle"/);
   // Unlocked badge shows swap cue; locked TW badge does not.
   assert.match(pctSide, /data-act="toggle-route" data-v="EP"[^>]*title="EP via PCT\. Click to switch to Direct\."[^>]*>PCT <span class="pf-route-swap"/);
   assert.match(pctSide, /data-act="toggle-route" data-v="US"[^>]*title="US via Direct\. Click to switch to PCT\."[^>]*>Direct <span class="pf-route-swap"/);
@@ -553,9 +568,9 @@ test("UI Calm Dynamic V2.5: Option A Ink Tip + Caret, Unified Combobox, Token Po
   // 1. Sidebar: Option A Inverted Ink Tip + Caret, Unified Combobox, Token Popovers (not inline).
   const ctx = makeCtx(s);
   const sideHtml = renderSidebar(ctx);
-  assert.match(sideHtml, /class="pf-route-tip pf-tip-ink"/);
-  assert.match(sideHtml, /class="pf-tip-kicker"/);
-  assert.match(sideHtml, /class="pf-tip-cta nowrap"/);
+  assert.match(sideHtml, /class="pf-qt caret-down pf-qt-sidebar pf-route-tip"/);
+  assert.match(sideHtml, /class="pf-qt-eye"/);
+  assert.match(sideHtml, /class="pf-qt-gotit nowrap"/);
   assert.match(sideHtml, /id="pf-jur-combo"/);
   assert.match(sideHtml, /data-demo="preset-europe"/);
   assert.match(sideHtml, /data-act="combo-office" data-v="JP"/);
@@ -659,6 +674,7 @@ test("Command Palette: builds all command categories, supports fuzzy/substring s
     openNpeCompare: () => log.push("npe"),
     openSummary: () => log.push("summary"),
     openNotes: () => log.push("notes"),
+    resetTips: () => log.push("tips"),
     requestReset: () => log.push("reset"),
   };
 
@@ -690,6 +706,7 @@ test("Command Palette: builds all command categories, supports fuzzy/substring s
   items.find((i) => i.id === "npe-compare")!.run();
   items.find((i) => i.id === "summary-open")!.run();
   items.find((i) => i.id === "notes-open")!.run();
+  items.find((i) => i.id === "reset-tips")!.run();
   items.find((i) => i.id === "reset-plan")!.run();
   assert.deepEqual(log, [
     "route",
@@ -703,6 +720,7 @@ test("Command Palette: builds all command categories, supports fuzzy/substring s
     "npe",
     "summary",
     "notes",
+    "tips",
     "reset",
   ]);
 
@@ -712,6 +730,7 @@ test("Command Palette: builds all command categories, supports fuzzy/substring s
   assert.equal(filterCommands(items, "ip5")[0]?.id, "scenario:global-ip5");
   assert.equal(filterCommands(items, "add au")[0]?.id, "office:AU");
   assert.equal(filterCommands(items, "remove jp")[0]?.id, "office:JP");
+  assert.ok(filterCommands(items, "tips").some((i) => i.id === "reset-tips"));
   assert.ok(filterCommands(items, "byy").some((i) => i.id === "lens-years"));
   assert.ok(filterCommands(items, "deadlines").some((i) => i.id === "tab-deadlines"));
   assert.deepEqual(filterCommands(items, "zzzz-no-match-999"), []);
@@ -756,4 +775,213 @@ test("Hero and sidebar currency selects stay synced to state.target on Global IP
   // Regression guard: snapshotUI in main.ts must skip state-bound [data-act] controls so stale DOM selects cannot overwrite state.target.
   const mainSrc = readFileSync(join(here, "../src/ui/main.ts"), "utf8");
   assert.match(mainSrc, /if \(el\.id === "pf-jur-combo" \|\| el\.dataset\.act\) return;/);
+});
+
+function makeMemStorage(initial: Record<string, string> = {}): TipStorage & { data: Record<string, string> } {
+  const data = { ...initial };
+  return {
+    data,
+    getItem: (key: string) => (Object.prototype.hasOwnProperty.call(data, key) ? data[key]! : null),
+    setItem: (key: string, value: string) => {
+      data[key] = value;
+    },
+  };
+}
+
+function countRenderedTips(html: string): number {
+  return (html.match(/data-tip-id="/g) ?? []).length;
+}
+
+test("Contextual Quick Tips: strict 1-at-a-time lock across all 9 triggers, carets, and anchors", () => {
+  assert.equal(QUICK_TIPS.length, 9);
+  assert.equal(ALL_TIP_IDS.length, 9);
+
+  // Verify zero em dashes across all tip definitions and tips.ts source
+  for (const tip of QUICK_TIPS) {
+    assert.equal(/\u2014|&mdash;/.test(`${tip.title} ${tip.copyHtml}`), false);
+  }
+  const tipsSrc = readFileSync(join(here, "../src/ui/tips.ts"), "utf8");
+  assert.equal(/\u2014|&mdash;/.test(tipsSrc), false);
+
+  const mem = makeMemStorage();
+  const s = buildExampleState("global-ip5")!;
+  s.manualRates = { EUR: "1.08", CNY: "0.14", JPY: "0.0065", KRW: "0.00072", CHF: "1.13" };
+  s.open.scenariosHidden = false;
+  s.open["map:fees"] = false;
+  s.open["office:US"] = false;
+  s.open["office:EP"] = false;
+  const ctx = makeCtx(s);
+  ctx.tips = createTipsSessionState(s, mem);
+
+  // 01: PCT active -> route-toggle wins in sidebar; spend-gates does NOT render simultaneously
+  assert.equal(resolveActiveTip(ctx), "route-toggle");
+  const side01 = renderSidebar(ctx);
+  const fees01 = renderFees(ctx);
+  assert.match(side01, /class="pf-qt caret-down pf-qt-sidebar pf-route-tip" role="status" data-tip-id="route-toggle"/);
+  assert.equal(countRenderedTips(side01 + fees01), 1);
+
+  // 02: Examples strip collapses -> examples-collapsed takes precedence over route-toggle
+  s.open.scenariosHidden = true;
+  ctx.tips.examplesJustCollapsed = true;
+  assert.equal(resolveActiveTip(ctx), "examples-collapsed");
+  assert.equal(countRenderedTips(renderSidebar(ctx) + renderFees(ctx)), 0);
+  const card02 = renderQuickTipIfActive(ctx, "examples-collapsed", "pf-qt-float");
+  assert.match(card02, /class="pf-qt caret-up pf-qt-float" role="status" data-tip-id="examples-collapsed"/);
+  assert.equal(dismissTip(ctx, "examples-collapsed", mem), true);
+  assert.equal(ctx.tips.examplesJustCollapsed, false);
+  assert.equal(resolveActiveTip(ctx), "route-toggle");
+
+  // Dismiss 01 -> 03 spend-gates appears above Budget by Timing strip
+  assert.equal(dismissTip(ctx, "route-toggle", mem), true);
+  assert.equal(s.open.pctRouteTipDismissed, true);
+  assert.equal(resolveActiveTip(ctx), "spend-gates");
+  const fees03 = renderFees(ctx);
+  assert.match(fees03, /class="pf-qt caret-down" role="status" data-tip-id="spend-gates"/);
+  assert.equal(countRenderedTips(renderSidebar(ctx) + fees03), 1);
+
+  // Direct mode starts directly at 03 spend-gates (skipping 01 route-toggle)
+  const directState = defaultState();
+  directState.base = "direct";
+  directState.offices = ["US", "EP"];
+  const directCtx = makeCtx(directState);
+  directCtx.tips = createTipsSessionState(directState, makeMemStorage());
+  assert.equal(resolveActiveTip(directCtx), "spend-gates");
+
+  // 04: Opening World Map takes precedence over spend-gates and renders centered inside map panel
+  s.open["map:fees"] = true;
+  ctx.tips.mapEverOpened = true;
+  assert.equal(resolveActiveTip(ctx), "map-click");
+  const fees04 = renderFees(ctx);
+  assert.match(fees04, /class="pf-qt caret-down-center" role="status" data-tip-id="map-click"/);
+  assert.equal(countRenderedTips(renderSidebar(ctx) + fees04), 1);
+  assert.equal(dismissTip(ctx, "map-click", mem), true);
+  s.open["map:fees"] = false;
+
+  // 05: Expanding offices in By Office triggers line-actions once (only inside first expanded office)
+  s.open["office:US"] = true;
+  s.open["office:EP"] = true;
+  ctx.tips.officeEverExpanded = true;
+  assert.equal(resolveActiveTip(ctx), "line-actions");
+  const fees05 = renderFees(ctx);
+  assert.match(fees05, /class="pf-qt caret-down" role="status" data-tip-id="line-actions"/);
+  assert.equal(countRenderedTips(renderSidebar(ctx) + fees05), 1);
+  assert.equal(dismissTip(ctx, "line-actions", mem), true);
+
+  // 06: Visiting Project Deadlines triggers timeline-drag centered above SVG timeline
+  s.mode = "deadlines";
+  s.dlView = "timeline";
+  ctx.dl = computeDeadlines(deadlineParams(s, ctx.asOf, {}, epMembership) as never, engine) as unknown as DeadlinesReport;
+  ctx.tips.deadlinesVisited = true;
+  assert.equal(resolveActiveTip(ctx), "timeline-drag");
+  const dl06 = renderDeadlines(ctx);
+  assert.match(dl06, /class="pf-qt caret-down-center" role="status" data-tip-id="timeline-drag"/);
+  assert.equal(countRenderedTips(renderSidebar(ctx) + dl06), 1);
+  assert.equal(dismissTip(ctx, "timeline-drag", mem), true);
+  s.mode = "fees";
+
+  // 07: Switching Settings to Off triggers cmdk-palette at top of full-width canvas
+  s.open.settingsLayout = "off";
+  ctx.tips.settingsOffTriggered = true;
+  assert.equal(resolveActiveTip(ctx), "cmdk-palette");
+  const card07 = renderQuickTipIfActive(ctx, "cmdk-palette");
+  assert.match(card07, /class="pf-qt caret-up" role="status" data-tip-id="cmdk-palette"/);
+  assert.equal(countRenderedTips(renderSidebar(ctx) + renderFees(ctx) + card07), 1);
+  assert.equal(dismissTip(ctx, "cmdk-palette", mem), true);
+  s.open.settingsLayout = "sidebar";
+
+  // 08: Notes & Sharing lens shows notes-annotation inline; opening Notes modal shows it in modal only
+  s.open.feeLens = "notes";
+  ctx.tips.notesOpened = true;
+  ctx.tips.notesModalOpen = false;
+  assert.equal(resolveActiveTip(ctx), "notes-annotation");
+  const fees08Lens = renderFees(ctx);
+  assert.match(fees08Lens, /class="pf-qt caret-down" role="status" data-tip-id="notes-annotation"/);
+  assert.equal(countRenderedTips(fees08Lens), 1);
+
+  ctx.tips.notesModalOpen = true;
+  assert.equal(resolveActiveTip(ctx), "notes-annotation");
+  const fees08WhileModal = renderFees(ctx);
+  const modal08 = renderAnnotationsDialog(s, defaultAnnotationsDialogState(), renderQuickTipCard("notes-annotation"));
+  assert.equal(countRenderedTips(fees08WhileModal), 0, "inline Notes lens tip must yield while Notes modal is open");
+  assert.equal(countRenderedTips(modal08), 1);
+  assert.equal(dismissTip(ctx, "notes-annotation", mem), true);
+  ctx.tips.notesModalOpen = false;
+  s.open.feeLens = "offices";
+
+  // 09: summary-email requires planEditCount >= 2 AND earlier Fee Planner tips dismissed
+  ctx.tips.planEditCount = 2;
+  // spend-gates is still undismissed, so spend-gates wins first
+  assert.equal(resolveActiveTip(ctx), "spend-gates");
+  assert.equal(dismissTip(ctx, "spend-gates", mem), true);
+  assert.equal(resolveActiveTip(ctx), "summary-email");
+  const card09 = renderQuickTipIfActive(ctx, "summary-email", "pf-qt-float");
+  assert.match(card09, /class="pf-qt caret-up-right pf-qt-float" role="status" data-tip-id="summary-email"/);
+  assert.equal(countRenderedTips(renderSidebar(ctx) + renderFees(ctx) + card09), 1);
+
+  // Dismissing 09 completes all 9 tips -> queue returns null
+  assert.equal(dismissTip(ctx, "summary-email", mem), true);
+  assert.equal(resolveActiveTip(ctx), null);
+  assert.equal(ctx.tips.dismissed.size, 9);
+
+  // Persisted storage contains all 9 dismissed tip IDs
+  const stored = JSON.parse(mem.data[TIPS_STORAGE_KEY]!) as TipId[];
+  assert.deepEqual([...stored].sort(), [...ALL_TIP_IDS].sort());
+});
+
+test("Contextual Quick Tips: legacy migration, Show tips again reset, and main.ts auto-dismiss wiring", () => {
+  // 1. Legacy pctRouteTipDismissed=true migrates into bw_pp_dismissed_tips_v1 on first boot
+  const mem = makeMemStorage();
+  const legacyState = defaultState();
+  legacyState.base = "pct";
+  legacyState.offices = ["US", "EP"];
+  legacyState.open.pctRouteTipDismissed = true;
+
+  const migrated = loadDismissedTips(legacyState, mem);
+  assert.equal(migrated.has("route-toggle"), true);
+  assert.deepEqual(JSON.parse(mem.data[TIPS_STORAGE_KEY]!), ["route-toggle"]);
+
+  const ctx = makeCtx(legacyState);
+  ctx.tips = createTipsSessionState(legacyState, mem);
+  assert.equal(resolveActiveTip(ctx), "spend-gates", "migrated user skips Tip 01 and advances to Tip 03");
+
+  // 2. Show tips again clears storage, clears legacy flag, and does NOT re-migrate on reload
+  dismissTip(ctx, "spend-gates", mem);
+  assert.equal(resolveActiveTip(ctx), null);
+  resetAllTips(ctx, mem);
+  assert.equal(ctx.tips.dismissed.size, 0);
+  assert.equal(ctx.s.open.pctRouteTipDismissed, false);
+  assert.deepEqual(JSON.parse(mem.data[TIPS_STORAGE_KEY]!), []);
+  assert.equal(resolveActiveTip(ctx), "route-toggle");
+
+  // Even if legacy state had pctRouteTipDismissed=true, an explicit empty [] in bw_pp_dismissed_tips_v1 is respected
+  const afterReset = loadDismissedTips({ open: { pctRouteTipDismissed: true } }, mem);
+  assert.equal(afterReset.size, 0);
+
+  // 3. Re-seeding active contextual surfaces on Show tips again (e.g. Deadlines tab or Map open)
+  ctx.s.mode = "deadlines";
+  ctx.s.dlView = "timeline";
+  ctx.dl = computeDeadlines(deadlineParams(ctx.s, ctx.asOf, {}, epMembership) as never, engine) as unknown as DeadlinesReport;
+  resetAllTips(ctx, mem);
+  assert.equal(ctx.tips.deadlinesVisited, true);
+  assert.equal(resolveActiveTip(ctx), "timeline-drag");
+
+  // 4. Verify renderMapCard renders map-click tip directly on deadlines map too
+  ctx.s.open["map:timeline"] = true;
+  ctx.tips.mapEverOpened = true;
+  dismissTip(ctx, "timeline-drag", mem);
+  assert.equal(resolveActiveTip(ctx), "map-click");
+  assert.match(renderMapCard(ctx, "timeline"), /data-tip-id="map-click"/);
+
+  // 5. Verify main.ts wires action-based auto-dismissal for all 9 tips + Show tips again in #pf-more-menu
+  const mainSrc = readFileSync(join(here, "../src/ui/main.ts"), "utf8");
+  for (const tipId of ALL_TIP_IDS) {
+    assert.ok(mainSrc.includes(`"${tipId}"`), `main.ts should reference auto-dismissal/handling for ${tipId}`);
+  }
+  assert.match(mainSrc, /id = "pf-tips-reset"/);
+  assert.match(mainSrc, /Show tips again/);
+  assert.match(mainSrc, /resetTips: \(\) => replayQuickTips\(\)/);
+  assert.match(mainSrc, /dismissTip\(ctx, "map-click"\)/);
+  assert.match(mainSrc, /dismissTip\(ctx, "timeline-drag"\)/);
+  assert.match(mainSrc, /dismissTip\(ctx, "cmdk-palette"\)/);
+  assert.match(mainSrc, /dismissTip\(ctx, "summary-email"\)/);
 });

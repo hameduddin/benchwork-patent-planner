@@ -41,6 +41,7 @@ import { isDate, prettyDate, relativeLabel } from "./dates.ts";
 import type { Item } from "./deadlines.ts";
 import { esc, escUi, link, seg } from "./html.ts";
 import { filingDate, grantDate, pctActive, priorityDate, type State } from "./state.ts";
+import { renderQuickTipIfActive } from "./tips.ts";
 
 export const TIMELINE_SPANS: [string, number][] = [
   ["6 mo", 6],
@@ -888,6 +889,7 @@ export function renderInteractiveTimeline(
   const snapMode: TimelineDragSnap = whatIf?.session.snap ?? "day";
   const parts = buildTimelineRenderParts(ctx, items, whatIf);
 
+  const timelineTip = renderQuickTipIfActive(ctx, "timeline-drag");
   // Render the SVG canvas BEFORE the What-If banner & inspector slots so activating What-If
   // mid-drag NEVER shifts `svg.getBoundingClientRect().top` vertically (0px layout jump).
   const html = `<div class="pf-row pf-wrap pf-gap pf-tl-header">
@@ -902,6 +904,7 @@ export function renderInteractiveTimeline(
       ${seg("tl-span", TIMELINE_SPANS.map(([l, m]) => [String(m), l] as [string, string]), String(months))}
     </span>
   </div>
+  ${timelineTip ? `<div class="pf-qt-slot-timeline" data-tl-tip-slot="1">${timelineTip}</div>` : ""}
   <div class="pf-tl-canvas-wrap" data-tl-canvas-wrap="1">
     <svg class="pf-tl-svg" width="${parts.width}" height="${parts.height}" viewBox="0 0 ${parts.width} ${parts.height}" role="img" aria-label="Interactive project timeline">
       ${parts.svgInner}

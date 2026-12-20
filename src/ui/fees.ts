@@ -35,6 +35,7 @@ import {
 import { excludedPill, renderMapCard } from "./map.ts";
 import { countEdits } from "./rules.ts";
 import { computeCostByYear, renderSpendGateStrip } from "./summary.ts";
+import { renderQuickTipIfActive } from "./tips.ts";
 import type { PlanLine } from "./types.ts";
 
 const STAGE_SHORT: Record<string, string> = {
@@ -276,6 +277,7 @@ function banner(ctx: Ctx): string {
     });
   }
 
+  const gatesTip = gateMode === "timing" ? renderQuickTipIfActive(ctx, "spend-gates") : "";
   const layer2 = layer2Content
     ? `<div class="pf-gate-section">
         <div class="pf-row pf-between pf-wrap">
@@ -285,6 +287,7 @@ function banner(ctx: Ctx): string {
             <button type="button" class="${gateMode === "stage" ? "on" : ""}" aria-pressed="${gateMode === "stage"}" data-act="gate-mode" data-v="stage">Lifecycle Stage</button>
           </div>
         </div>
+        ${gatesTip ? `<div class="pf-qt-slot-gates">${gatesTip}</div>` : ""}
         ${layer2Content}
       </div>`
     : "";
@@ -755,6 +758,8 @@ function officeCardsContent(ctx: Ctx): string {
   const selected = activeOffices(s);
   const derived = plan.officeTotals.map((t) => t.office).filter((o) => !selected.includes(o));
   const order = [...selected.filter((o) => plan.officeTotals.some((t) => t.office === o)), ...derived];
+  const lineActionsTipHtml = renderQuickTipIfActive(ctx, "line-actions");
+  let placedLineActionsTip = false;
   const cards = order
     .map((office) => {
       const t = plan.officeTotals.find((x) => x.office === office)!;
@@ -806,6 +811,13 @@ function officeCardsContent(ctx: Ctx): string {
         </summary>
         <div class="pf-office-meta pf-row pf-wrap">${entityMenu}${translationBadge(ctx, office)}${officeNoteBtn}${editBtn}${ctx.custom?.includes(office) ? `<button type="button" class="pf-linkbtn" data-act="rules-open" data-v="${esc(office)}">Review custom rules…</button>` : ""}${derived.includes(office) ? "" : `<button type="button" class="pf-linkbtn" data-act="toggle-mute" data-v="${esc(office)}">Exclude office</button>`}</div>
         ${t.unpricedItems.length ? `<div class="pf-callout warn pf-small">Unpriced: ${esc(t.unpricedItems.join(", "))}</div>` : ""}
+        ${(() => {
+          if (open && lines.length && lineActionsTipHtml && !placedLineActionsTip) {
+            placedLineActionsTip = true;
+            return `<div class="pf-qt-slot-line">${lineActionsTipHtml}</div>`;
+          }
+          return "";
+        })()}
         ${lines.length ? lines.map((l) => lineRow(ctx, l)).join("") : `<p class="pf-muted pf-small">No fee lines match the active phase/year filters.</p>`}
         <div class="pf-muted pf-small pf-foot">${t.scheduleAsOf ? `Schedule as of ${esc(prettyDate(t.scheduleAsOf))}` : ""}${t.sourceURL ? ` · ${link(t.sourceURL, t.sourceLabel ?? "Official fee schedule")}` : ""}</div>
       </details>`;
@@ -848,7 +860,8 @@ function renderLensWorkspace(ctx: Ctx): string {
     </div>`;
   } else if (lens === "notes") {
     const forcedOpenState: State = { ...s, open: { ...s.open, notesBar: true } };
-    body = `<div data-demo="share-bar">${renderAnnotationsBar(forcedOpenState, ctx.shareSafeExport ?? true, ctx.notesBarFeedback)}</div>`;
+    const notesLensTip = !ctx.tips?.notesModalOpen ? renderQuickTipIfActive(ctx, "notes-annotation") : "";
+    body = `${notesLensTip ? `<div class="pf-qt-slot-notes">${notesLensTip}</div>` : ""}<div data-demo="share-bar">${renderAnnotationsBar(forcedOpenState, ctx.shareSafeExport ?? true, ctx.notesBarFeedback)}</div>`;
   } else {
     body = officeCardsContent(ctx);
   }

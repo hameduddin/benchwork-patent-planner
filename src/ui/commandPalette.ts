@@ -27,6 +27,7 @@ export interface CommandPaletteActions {
   openNpeCompare: () => void;
   openSummary: () => void;
   openNotes: () => void;
+  resetTips?: () => void;
   requestReset: () => void;
 }
 
@@ -144,6 +145,15 @@ export function buildCommandItems(ctx: Ctx, actions: CommandPaletteActions): Com
       detail: "View, add, or export plan notes and review comments",
       keywords: "notes annotations comments review",
       run: () => actions.openNotes(),
+    },
+    {
+      id: "reset-tips",
+      group: "Actions",
+      label: "Show tips again",
+      detail: "Reset all 9 contextual quick tips without changing your plan",
+      badge: "Tips",
+      keywords: "show tips again quick tips onboarding guide help replay reset hints",
+      run: () => actions.resetTips?.(),
     },
     {
       id: "reset-plan",
