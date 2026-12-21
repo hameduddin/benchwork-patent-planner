@@ -6,6 +6,7 @@ import { FeeError } from "./errors.ts";
 import type {
   FeeClaimCounts,
   FeeExpr,
+  FeeItem,
   FeeLine,
   FeeNeed,
   FeePredicate,
@@ -36,6 +37,59 @@ export const FeeVariable = {
 } as const;
 
 export const allFeeVariables: ReadonlySet<string> = new Set(Object.values(FeeVariable));
+
+const SIZE_THRESHOLD_VARIABLES: ReadonlySet<string> = new Set([
+  FeeVariable.claimCount,
+  FeeVariable.independentCount,
+  FeeVariable.pageCount,
+  FeeVariable.sheetCount,
+]);
+
+const SIZE_PREDICATE_VARIABLES: ReadonlySet<string> = new Set([
+  ...SIZE_THRESHOLD_VARIABLES,
+  FeeVariable.hasMultipleDependent,
+]);
+
+function exprReferences(expr: FeeExpr, variables: ReadonlySet<string>): boolean {
+  if ("const" in expr) return false;
+  if ("var" in expr) return variables.has(expr.var);
+  return expr.args.some((arg) => exprReferences(arg, variables));
+}
+
+function exprHasSizeThreshold(expr: FeeExpr): boolean {
+  if ("const" in expr || "var" in expr) return false;
+  if (expr.op === "sub") {
+    const [lhs, rhs] = expr.args;
+    if (lhs !== undefined && exprReferences(lhs, SIZE_THRESHOLD_VARIABLES)) return true;
+    return (lhs !== undefined && exprHasSizeThreshold(lhs)) || (rhs !== undefined && exprHasSizeThreshold(rhs));
+  }
+  return expr.args.some((arg) => exprHasSizeThreshold(arg));
+}
+
+function predicateTestsSizeThreshold(predicate: FeePredicate): boolean {
+  switch (predicate.op) {
+    case "and":
+    case "or":
+      return predicate.args.some((arg) => predicateTestsSizeThreshold(arg));
+    case "not":
+      return predicateTestsSizeThreshold(predicate.arg);
+    default:
+      return (
+        exprReferences(predicate.lhs, SIZE_PREDICATE_VARIABLES) ||
+        exprReferences(predicate.rhs, SIZE_PREDICATE_VARIABLES)
+      );
+  }
+}
+
+/**
+ * Structurally classifies whether a schedule item is a claim-count, page/sheet-size, or
+ * multiple-dependent threshold surcharge directly from its typed `units`/`predicate` AST.
+ */
+export function isExcessSizeSurcharge(item: FeeItem): boolean {
+  if (item.units !== undefined && exprHasSizeThreshold(item.units)) return true;
+  if (item.predicate !== undefined && predicateTestsSizeThreshold(item.predicate)) return true;
+  return false;
+}
 
 export const FeeTrigger = {
   filing: "filing",

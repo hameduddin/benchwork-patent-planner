@@ -3516,8 +3516,12 @@
           ]
         },
         {
+          "additionalCurrencyTotals": {
+            "USD": 950000
+          },
           "convertedTotalMinor": 2513800,
           "currency": "CHF",
+          "hasMixedCurrencies": true,
           "includedLineCount": 39,
           "isUnverified": true,
           "kindSubtotalsConverted": {
@@ -3534,6 +3538,7 @@
           "missingInputs": [
             "CH:ch.excessClaims:claimCount"
           ],
+          "nativeIncludedLineCount": 19,
           "nativeTotalMinor": 776000,
           "office": "CH",
           "resolvedEntity": "standard",
@@ -3601,8 +3606,12 @@
           "unpricedItems": []
         },
         {
+          "additionalCurrencyTotals": {
+            "USD": 1306000
+          },
           "convertedTotalMinor": 2488048,
           "currency": "JPY",
+          "hasMixedCurrencies": true,
           "includedLineCount": 35,
           "isUnverified": true,
           "kindSubtotalsConverted": {
@@ -3634,6 +3643,7 @@
             "JP:jp.renewal16:claimCount",
             "JP:jp.renewal17:claimCount"
           ],
+          "nativeIncludedLineCount": 17,
           "nativeTotalMinor": 745400,
           "office": "JP",
           "resolvedEntity": "standard",
@@ -3657,8 +3667,12 @@
           "unpricedItems": []
         },
         {
+          "additionalCurrencyTotals": {
+            "USD": 208000
+          },
           "convertedTotalMinor": 6416790,
           "currency": "EUR",
+          "hasMixedCurrencies": true,
           "includedLineCount": 37,
           "isUnverified": true,
           "kindSubtotalsConverted": {
@@ -3673,6 +3687,7 @@
           },
           "minorUnitsPerMajor": 100,
           "missingInputs": [],
+          "nativeIncludedLineCount": 36,
           "nativeTotalMinor": 4086500,
           "office": "EP-UP",
           "resolvedEntity": "standard",

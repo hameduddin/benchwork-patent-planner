@@ -17,7 +17,14 @@ async function cachedText(url) {
   const key = new Request(url);
   let res = await cache.match(key);
   if (!res) {
-    const upstream = await fetch(url, { headers: { Accept: "application/json" }, cf: { cacheTtl: CACHE_SECONDS } });
+    const upstream = await fetch(url, {
+      headers: { Accept: "application/json" },
+      redirect: "manual",
+      cf: { cacheTtl: CACHE_SECONDS },
+    });
+    if ((upstream.status >= 300 && upstream.status < 400) || upstream.type === "opaqueredirect") {
+      throw new Error(`redirect blocked (HTTP ${upstream.status})`);
+    }
     if (!upstream.ok) throw new Error(`HTTP ${upstream.status}`);
     const body = await upstream.text();
     if (body.length > 256 * 1024) throw new Error("response too large");
@@ -121,7 +128,12 @@ export async function handleFX(request) {
       else errors[base] = r.error;
     })
   );
-  return json({ to, rates, errors }, 200, { "Cache-Control": "public, max-age=600" });
+  const allFailed = Object.keys(rates).length === 0 && Object.keys(errors).length > 0;
+  return json(
+    { to, rates, errors },
+    allFailed ? 502 : 200,
+    { "Cache-Control": allFailed ? "no-store" : "public, max-age=600" },
+  );
 }
 
 function json(body, status = 200, headers = {}) {

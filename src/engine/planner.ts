@@ -7,7 +7,7 @@ import { resolveEntity, yearNumberForStage } from "./entity.ts";
 import { EPCountryStrategy, plansEP, validationStatesOf } from "./epCountryRoutes.ts";
 import { buildEPMembership } from "./epMembership.ts";
 import { FeeError } from "./errors.ts";
-import { claimCountVariables, FeeTrigger, FeeVariable, projectFees } from "./feeEngine.ts";
+import { claimCountVariables, FeeTrigger, FeeVariable, isExcessSizeSurcharge, projectFees } from "./feeEngine.ts";
 import {
   classifyStage,
   closedPCTWarnings,
@@ -393,12 +393,15 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
       );
       routeNotes.push(...evaluation.notes);
       const fsLabel = feeScheduleLabel(office);
+      const itemByID = new Map(fs.items.map((it) => [it.id, it]));
       for (const line of evaluation.lines) {
         const lineID = `${office}:${line.itemID}`;
         const phase: FeePhase = office === "EP-UP" ? "postGrant" : "preGrant";
         const stage = classifyStage(office, line.itemID, line.trigger, effectiveRoute, input.feeRules);
         const year = effectiveFeeYear(line, office, officeFiling, filings.grantDate);
         const included = inStages(stage, phase) && inYears(year) && !input.excludedLineIDs.has(lineID);
+        const item = itemByID.get(line.itemID);
+        const isSurcharge = item !== undefined && isExcessSizeSurcharge(item);
         const pl: FeePlannerLine = {
           id: lineID,
           office,
@@ -422,6 +425,7 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
         };
         const h = get(events.horizons, line.trigger);
         if (h !== undefined) pl.calendarHorizon = h;
+        if (isSurcharge) pl.isExcessSizeSurcharge = true;
         officeLines.push(pl);
       }
       for (const added of evaluation.addedLines) {
@@ -555,12 +559,22 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
 
     // 3. Office totals
     let nativeSum = 0;
+    let nativeIncludedCount = 0;
+    const additionalCurrencySums: Record<string, number> = {};
     let convertedSum: number | undefined = 0;
     let includedCount = 0;
     for (const line of officeLines) {
       if (!line.included) continue;
       includedCount += 1;
-      if (line.currency === currency) nativeSum += line.amountMinor;
+      if (line.currency === currency) {
+        nativeIncludedCount += 1;
+        nativeSum += line.amountMinor;
+        if (!Number.isSafeInteger(nativeSum)) throw new FeeError("overflow", "officeNativeTotal");
+      } else {
+        const nextOther = (additionalCurrencySums[line.currency] ?? 0) + line.amountMinor;
+        if (!Number.isSafeInteger(nextOther)) throw new FeeError("overflow", "officeAdditionalCurrencyTotal");
+        additionalCurrencySums[line.currency] = nextOther;
+      }
       if (line.convertedMinor !== undefined) {
         if (convertedSum !== undefined) convertedSum += line.convertedMinor;
       } else {
@@ -571,7 +585,8 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
     const nativeSubs = computeSubtotals(officeLines, currency);
     const convSubs = convertedSum !== undefined ? computeSubtotals(officeLines, undefined) : undefined;
     allLines.push(...officeLines);
-    officeTotals.push({
+    const additionalKeys = Object.keys(additionalCurrencySums).sort();
+    const officeTotal: FeePlannerOfficeTotal = {
       office,
       resolvedEntity,
       currency,
@@ -589,7 +604,15 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
       stageSubtotalsConverted: convSubs?.stage,
       kindSubtotalsNative: nativeSubs.kind,
       kindSubtotalsConverted: convSubs?.kind,
-    });
+    };
+    if (additionalKeys.length > 0) {
+      officeTotal.additionalCurrencyTotals = Object.fromEntries(
+        additionalKeys.map((k) => [k, additionalCurrencySums[k]]),
+      );
+      officeTotal.nativeIncludedLineCount = nativeIncludedCount;
+      officeTotal.hasMixedCurrencies = true;
+    }
+    officeTotals.push(officeTotal);
   }
 
   const epStrategy = EPCountryStrategy.create({

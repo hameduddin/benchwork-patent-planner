@@ -48,6 +48,7 @@ export interface FeePlannerLineItem {
   holidaySourceURL?: string;
   holidaySourceLabel?: string;
   kindKey: string;
+  isExcessSizeSurcharge?: boolean;
 }
 
 export interface FeeOfficeSummaryItem {
@@ -466,6 +467,7 @@ export function mapPlanSnapshot(report: FeePlannerReport): FeePlanSnapshot {
       holidaySourceURL: line.holidaySourceURL,
       holidaySourceLabel: line.holidaySourceLabel,
       kindKey: line.kind,
+      ...(line.isExcessSizeSurcharge === true ? { isExcessSizeSurcharge: true } : {}),
     })),
     officeTotals: report.officeTotals.map((t) => ({
       office: t.office,

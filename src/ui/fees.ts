@@ -156,7 +156,7 @@ function renderReactiveGuardrail(ctx: Ctx): string {
     </div>`);
   }
   const excessLines = plan.lines.filter(
-    (l) => l.included && l.kind === "official" && /excess|extra claim|additional claim|independent claim|page fee|sheet fee|application size/i.test(l.label),
+    (l) => l.included && l.kind === "official" && l.isExcessSizeSurcharge === true,
   );
   if (excessLines.length > 0) {
     const t = plan.targetCurrency;

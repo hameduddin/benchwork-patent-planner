@@ -58,6 +58,7 @@ export interface PlanLine {
   stage: Stage;
   kind: "official" | "attorney" | "translation";
   calendarHorizon?: HolidayCalendarHorizon;
+  isExcessSizeSurcharge?: boolean;
 }
 
 export interface OfficeTotal {
@@ -78,6 +79,9 @@ export interface OfficeTotal {
   stageSubtotalsConverted?: StageSubtotals;
   kindSubtotalsNative: KindSubtotals;
   kindSubtotalsConverted?: KindSubtotals;
+  additionalCurrencyTotals?: Record<string, number>;
+  nativeIncludedLineCount?: number;
+  hasMixedCurrencies?: boolean;
 }
 
 export interface PlanReport {

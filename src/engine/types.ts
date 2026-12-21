@@ -207,6 +207,8 @@ export interface RenewalTimeline {
   projectionDate: string;
   lines: RenewalLine[];
   outstanding: number;
+  /** Total still to pay including applicable late-payment surcharges for stages currently in `.grace`. */
+  outstandingWithSurcharges?: number;
   unpriced: string[];
   notes: string[];
   needsInput?: FeeNeed[];
@@ -701,6 +703,8 @@ export interface FeePlannerLine {
   stage: FeeLifecycleStage;
   kind: FeeLineKind;
   calendarHorizon?: HolidayCalendarHorizon;
+  /** True when the line is a claim-count, page-count, sheet-count, or multiple-dependent threshold surcharge. */
+  isExcessSizeSurcharge?: boolean;
 }
 
 export interface FeePlannerOfficeTotal {
@@ -721,6 +725,12 @@ export interface FeePlannerOfficeTotal {
   stageSubtotalsConverted?: FeeStageSubtotals;
   kindSubtotalsNative: FeeKindSubtotals;
   kindSubtotalsConverted?: FeeKindSubtotals;
+  /** Included non-native currency subtotals (`{ [currency]: minorUnits }`) when mixed-currency lines are present. */
+  additionalCurrencyTotals?: Record<string, number>;
+  /** Count of included lines denominated in `currency` when mixed-currency lines are present. */
+  nativeIncludedLineCount?: number;
+  /** True when this office includes at least one line in a currency other than `currency`. */
+  hasMixedCurrencies?: boolean;
 }
 
 export interface FeePlannerReport {

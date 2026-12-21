@@ -590,6 +590,7 @@
      "dueDate": "2026-03-01",
      "id": "EP:ep.claims16to50",
      "included": true,
+     "isExcessSizeSurcharge": true,
      "isUnverified": true,
      "kind": "official",
      "label": "Claims fee, 16th to 50th claim",

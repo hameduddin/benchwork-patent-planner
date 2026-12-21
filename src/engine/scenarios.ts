@@ -79,10 +79,18 @@ export function compareScenarios(options: CompareScenariosOptions): FeesScenario
     const rawEPStates = bundle.epStates ?? defaultEPStates;
     const reconciledEP = reconcileEPStatesWithOfficesList(fullOffices, rawEPStates);
 
+    const hasPCTActive =
+      roPrefix.length > 0 ||
+      baseParams.filingRoute === "pctNationalPhase" ||
+      fullOffices.some((o) => o.startsWith("WO.")) ||
+      (baseParams.offices ?? []).some((o) => o.trim().toUpperCase().startsWith("WO.")) ||
+      Object.values(baseParams.officeRoutes ?? {}).includes("pctNationalPhase");
     const officeRoutes = { ...(baseParams.officeRoutes ?? {}) };
     for (const off of fullOffices) {
       if (isDirectOnlyOffice(off, data.presets)) {
         officeRoutes[off] = "direct";
+      } else if (hasPCTActive && !off.startsWith("WO.") && !Object.prototype.hasOwnProperty.call(officeRoutes, off)) {
+        officeRoutes[off] = "pctNationalPhase";
       }
     }
 

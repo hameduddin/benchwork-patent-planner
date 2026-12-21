@@ -235,7 +235,7 @@ export function renewalTimeline(s: RenewalSchedule, input: RenewalInput): Renewa
     projectionDate: today,
   };
   if (s.startsAfterGrant === true && input.grantDate === undefined) {
-    return { ...base, lines: [], outstanding: 0, unpriced: [], notes: s.notes };
+    return { ...base, lines: [], outstanding: 0, outstandingWithSurcharges: 0, unpriced: [], notes: s.notes };
   }
   let maxExpiry: string | undefined;
   let maxExpiryYears: number | undefined;
@@ -260,6 +260,7 @@ export function renewalTimeline(s: RenewalSchedule, input: RenewalInput): Renewa
   const needs: FeeNeed[] = [];
   const omittedAfterExpiry: string[] = [];
   let outstanding = 0;
+  let graceSurchargeTotal = 0;
   for (const stage of s.stages) {
     const anniversary = addMonths(basisDate, stage.monthsFromBasis);
     if (anniversary === undefined) throw new FeeError("badDate", basisDate);
@@ -334,7 +335,17 @@ export function renewalTimeline(s: RenewalSchedule, input: RenewalInput): Renewa
     }
     if (isLate && input.grantDate !== undefined) opens = input.grantDate;
     if (dueAtGrant) graceEnds = due;
-    const price = priceStage(stage, input.entity, due, variables);
+    const settledAtGrant = dueAtGrant && input.grantDate !== undefined && input.grantDate <= today;
+    let status: RenewalStatus;
+    if (paid.has(stage.id) || settledAtGrant) status = "paid";
+    else if (opens !== undefined && today < opens) status = "upcoming";
+    else if (today <= due) status = "open";
+    else if (today <= graceEnds) status = "grace";
+    else status = "pastGrace";
+    // Stages in `.grace` (`today > due`) must be priced at `max(due, today)` so fee revisions
+    // taking effect during the grace window apply accurately to both base fee and surcharge.
+    const pricingDate = status === "grace" ? maxStr(due, today) : due;
+    const price = priceStage(stage, input.entity, pricingDate, variables);
     const amount = price.amount;
     if (price.missing !== undefined) needs.push({ itemID: stage.id, variable: price.missing });
     let surcharge: number | undefined;
@@ -345,20 +356,17 @@ export function renewalTimeline(s: RenewalSchedule, input: RenewalInput): Renewa
         if (!Number.isSafeInteger(v)) throw new FeeError("overflow", stage.id);
         surcharge = Math.trunc(v / 100);
       } else if (sc.rows !== undefined) {
-        surcharge = amountFor(rowInForce(sc.rows, due), input.entity);
+        surcharge = amountFor(rowInForce(sc.rows, pricingDate), input.entity);
       }
     }
-    const settledAtGrant = dueAtGrant && input.grantDate !== undefined && input.grantDate <= today;
-    let status: RenewalStatus;
-    if (paid.has(stage.id) || settledAtGrant) status = "paid";
-    else if (opens !== undefined && today < opens) status = "upcoming";
-    else if (today <= due) status = "open";
-    else if (today <= graceEnds) status = "grace";
-    else status = "pastGrace";
     if (amount === undefined) unpriced.push(stage.id);
     if (amount !== undefined && (status === "upcoming" || status === "open" || status === "grace")) {
       outstanding += amount;
       if (!Number.isSafeInteger(outstanding)) throw new FeeError("overflow", "outstanding");
+    }
+    if (status === "grace" && surcharge !== undefined) {
+      graceSurchargeTotal += surcharge;
+      if (!Number.isSafeInteger(graceSurchargeTotal)) throw new FeeError("overflow", "outstandingWithSurcharges");
     }
     const line: RenewalLine = {
       stageID: stage.id,
@@ -366,7 +374,7 @@ export function renewalTimeline(s: RenewalSchedule, input: RenewalInput): Renewa
       citation: stage.citation,
       dueDate: due,
       graceEnds,
-      atLatestKnownRate: due > today && price.isLatest,
+      atLatestKnownRate: pricingDate > today && price.isLatest,
       status,
     };
     if (opens !== undefined) line.windowOpens = opens;
@@ -378,13 +386,17 @@ export function renewalTimeline(s: RenewalSchedule, input: RenewalInput): Renewa
     if (dueAtGrant) line.dueAtGrant = true;
     lines.push(line);
   }
+  const outstandingWithSurcharges = outstanding + graceSurchargeTotal;
+  if (!Number.isSafeInteger(outstandingWithSurcharges)) {
+    throw new FeeError("overflow", "outstandingWithSurcharges");
+  }
   const notes = [...s.notes];
   if (omittedAfterExpiry.length > 0 && maxExpiry !== undefined && maxExpiryYears !== undefined && input.filingDate !== undefined) {
     notes.push(
       `${s.office}: Omitted post-expiry maintenance stage(s) (${omittedAfterExpiry.join(", ")}) falling on or after the estimated ${maxExpiryYears}-year statutory term expiry (${maxExpiry}) from filing (${input.filingDate}); patent term adjustment or extension may extend actual expiry.`,
     );
   }
-  const timeline: RenewalTimeline = { ...base, lines, outstanding, unpriced, notes };
+  const timeline: RenewalTimeline = { ...base, lines, outstanding, outstandingWithSurcharges, unpriced, notes };
   if (needs.length > 0) timeline.needsInput = needs;
   return timeline;
 }

@@ -440,8 +440,9 @@ export {
   parseEPGrantPathMode,
 } from "./epPathGuidance.ts";
 export { filingDateSources } from "./planner.ts";
+export { isExcessSizeSurcharge } from "./feeEngine.ts";
 export { holidayNotices } from "./holidays.ts";
-export { renewalBaseOnlyNote, RenewalEvent } from "./renewals.ts";
+export { renewalBaseOnlyNote, RenewalEvent, renewalTimeline } from "./renewals.ts";
 export {
   OfficialFeeReferences,
   officialReferencesFrom,

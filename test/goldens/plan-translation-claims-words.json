@@ -1551,8 +1551,12 @@
      "unpricedItems": []
     },
     {
+     "additionalCurrencyTotals": {
+      "USD": 312000
+     },
      "convertedTotalMinor": 2613060,
      "currency": "EUR",
+     "hasMixedCurrencies": true,
      "includedLineCount": 21,
      "isUnverified": true,
      "kindSubtotalsConverted": {
@@ -1569,6 +1573,7 @@
      "missingInputs": [
       "DE:de.excessClaimsOnline:claimCount"
      ],
+     "nativeIncludedLineCount": 20,
      "nativeTotalMinor": 1455000,
      "office": "DE",
      "resolvedEntity": "standard",
@@ -1592,8 +1597,12 @@
      "unpricedItems": []
     },
     {
+     "additionalCurrencyTotals": {
+      "USD": 312000
+     },
      "convertedTotalMinor": 1412460,
      "currency": "EUR",
+     "hasMixedCurrencies": true,
      "includedLineCount": 23,
      "isUnverified": true,
      "kindSubtotalsConverted": {
@@ -1610,6 +1619,7 @@
      "missingInputs": [
       "FR:fr.excessClaims:claimCount"
      ],
+     "nativeIncludedLineCount": 22,
      "nativeTotalMinor": 654600,
      "office": "FR",
      "resolvedEntity": "standard",
@@ -1633,8 +1643,12 @@
      "unpricedItems": []
     },
     {
+     "additionalCurrencyTotals": {
+      "USD": 360000
+     },
      "convertedTotalMinor": 521398,
      "currency": "KRW",
+     "hasMixedCurrencies": true,
      "includedLineCount": 4,
      "isUnverified": true,
      "kindSubtotalsConverted": {
@@ -1652,6 +1666,7 @@
       "KR:kr.examinationPerClaim:claimCount",
       "KR:kr.grantPerClaim:claimCount"
      ],
+     "nativeIncludedLineCount": 3,
      "nativeTotalMinor": 251000,
      "office": "KR",
      "resolvedEntity": "standard",
