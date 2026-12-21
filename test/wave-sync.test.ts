@@ -11,12 +11,17 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  adjustDeadline,
   buildEPMembership,
   compareScenarios,
   computeDeadlines,
+  FeeVariable,
+  feeScheduleProblems,
   isExcessSizeSurcharge,
+  isExtensionOrValidationEligible,
   loadEngineData,
   planFees,
+  projectFees,
   renewalTimeline,
   type FeeItem,
   type RenewalSchedule,
@@ -390,8 +395,8 @@ test("FEE-P1-15: isExcessSizeSurcharge derives from FeeItem AST and drives UI ex
   // UI guardrail relies on structured isExcessSizeSurcharge, not English label regex.
   const s = defaultState();
   s.offices = ["US"];
-  s.claims = "10";
-  s.indep = "2";
+  s.claims = 10;
+  s.independent = 2;
   s.pages = "";
   s.sheets = "";
   const basePlan = planFees(planParams(s, "2026-06-01", FX_RATES, epMembership) as never, data) as unknown as PlanReport;
@@ -538,5 +543,318 @@ test("SEC-02: worker/fx.js passes redirect manual, never follows or caches 3xx, 
     } else {
       (globalThis as { caches?: unknown }).caches = origCaches;
     }
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// 6. Wave 6 ENG-12: sundayToMonday weekend roll, EP 2025 dated closures, and closed direct-PCT offices
+
+test("ENG-12: sundayToMonday shifts Sunday to Monday without shifting Saturday, and EP 2025 closures apply", () => {
+  const usCal = data.deadlineHolidays.calendars.find((c) => c.office === "US");
+  assert.ok(usCal, "US holiday calendar must exist");
+  const inaug = usCal.recurring.find((r) => r.name === "Inauguration Day");
+  assert.equal(inaug?.weekendRoll, "sundayToMonday");
+
+  // 2041-01-20 is Sunday -> observed Monday 2041-01-21 (5 U.S.C. s. 6103(c)) -> rolls to Tuesday 2041-01-22.
+  const sunAdj = adjustDeadline("2041-01-20", "US", false, false, data.deadlineHolidays);
+  assert.equal(sunAdj.wasAdjusted, true);
+  assert.equal(sunAdj.adjustedDate, "2041-01-22");
+  const monAdj = adjustDeadline("2041-01-21", "US", false, false, data.deadlineHolidays);
+  assert.equal(monAdj.wasAdjusted, true);
+  assert.equal(monAdj.adjustedDate, "2041-01-22");
+
+  // 2029-01-20 is Saturday -> must NOT observe on Friday 2029-01-19 (only Sunday rolls to Monday).
+  const friAdj = adjustDeadline("2029-01-19", "US", false, false, data.deadlineHolidays);
+  assert.equal(friAdj.wasAdjusted, false);
+  assert.equal(friAdj.adjustedDate, "2029-01-19");
+
+  // 2025 EP dated closures (OJ EPO 2024, A91): Liberation Day (The Hague) and Bridging Days.
+  const libAdj = adjustDeadline("2025-05-05", "EP", false, false, data.deadlineHolidays);
+  assert.equal(libAdj.wasAdjusted, true);
+  assert.equal(libAdj.adjustedDate, "2025-05-06");
+  const bridgeAdj = adjustDeadline("2025-12-29", "EP", false, false, data.deadlineHolidays);
+  assert.equal(bridgeAdj.wasAdjusted, true);
+  assert.equal(bridgeAdj.adjustedDate, "2026-01-02");
+});
+
+test("ENG-12: closed direct-PCT offices (BE, FR, GR, IE, NL) have pctNationalPhaseMonths === 0 and route via EP only", () => {
+  const closed = new Set(["BE", "FR", "GR", "IE", "NL"]);
+  for (const src of data.feeSources.sources) {
+    if (closed.has(src.office)) {
+      assert.equal(src.pctNationalPhaseMonths, 0, `${src.office} must have pctNationalPhaseMonths === 0`);
+    } else {
+      assert.ok(
+        src.pctNationalPhaseMonths === 30 || src.pctNationalPhaseMonths === 31,
+        `${src.office} must have pctNationalPhaseMonths 30 or 31`,
+      );
+    }
+  }
+
+  // On PCT route, closed direct-PCT offices emit no direct PCT NPE deadline and no national-phase fee lines.
+  const dl = computeDeadlines(
+    {
+      offices: ["BE", "FR", "GR", "IE", "NL", "EP"],
+      filingRoute: "pctNationalPhase",
+      priorityDate: "2026-01-15",
+      pctFilingDate: "2027-01-15",
+      asOf: "2026-06-01",
+    },
+    data,
+  );
+  for (const code of closed) {
+    assert.equal(
+      dl.milestones.some((m) => m.office === code && m.category === "pctNationalPhase"),
+      false,
+      `${code} must not emit a direct PCT national phase deadline`,
+    );
+  }
+  assert.ok(
+    dl.milestones.some((m) => m.office === "EP" && m.category === "pctNationalPhase"),
+    "EP regional phase entry deadline must still be emitted",
+  );
+  assert.ok(dl.routeNotes.some((n) => n.includes("Closed direct PCT route")));
+
+  const plan = planFees(
+    {
+      offices: ["BE", "FR", "GR", "IE", "NL", "EP"],
+      filingRoute: "pctNationalPhase",
+      priorityDate: "2026-01-15",
+      pctFilingDate: "2027-01-15",
+      asOf: "2026-06-01",
+      targetCurrency: "EUR",
+      fxRates: FX_RATES,
+    },
+    data,
+  );
+  for (const code of closed) {
+    assert.equal(
+      plan.lines.some((l) => l.office === code && l.included),
+      false,
+      `${code} must omit direct national-phase fees in PCT mode`,
+    );
+  }
+  assert.ok(plan.lines.some((l) => l.office === "EP" && l.included));
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// 7. Wave 6 ENG-13: FY2025 US opt-in prosecution fees, EP ext/val start-date guards + MD, and WO.US 6 ISAs
+
+test("ENG-13: FY2025 US prosecution opt-in items validate and price accurately across entity tiers", () => {
+  for (const [office, sched] of Object.entries(data.feeSchedules)) {
+    assert.deepEqual(feeScheduleProblems(sched), [], `${office} schedule must have zero schema problems`);
+  }
+
+  const us = data.feeSchedules.US;
+  assert.ok(us, "US fee schedule must exist");
+  const projectUS = (entity: string, vars: Record<string, number>) => {
+    const proj = projectFees(us, {
+      entity,
+      variables: {
+        [FeeVariable.claimCount]: 15,
+        [FeeVariable.independentCount]: 3,
+        [FeeVariable.hasMultipleDependent]: 0,
+        [FeeVariable.sheetCount]: 25,
+        [FeeVariable.paidClaimCount]: 0,
+        [FeeVariable.paidIndependentCount]: 0,
+        [FeeVariable.paidMultipleDependent]: 0,
+        [FeeVariable.filingPaid]: 0,
+        [FeeVariable.examinationPaid]: 0,
+        [FeeVariable.paperFiling]: 0,
+        [FeeVariable.nonDocx]: 0,
+        ...vars,
+      },
+      eventDates: {},
+      projectionDate: "2026-06-01",
+    });
+    assert.deepEqual(proj.needsInput, []);
+    return Object.fromEntries(proj.lines.map((l) => [l.itemID, l.amount]));
+  };
+
+  // Baseline omits all opt-in items.
+  const baseline = projectUS("large", {});
+  assert.equal(baseline["us.idsSize51to100"], undefined);
+  assert.equal(baseline["us.continuingApp6to9"], undefined);
+  assert.equal(baseline["us.rceFirst"], undefined);
+  assert.equal(baseline["us.eot1Month"], undefined);
+
+  // 37 CFR 1.17(v) IDS size fees (flat across entity tiers).
+  assert.equal(projectUS("large", { [FeeVariable.idsCitationCount]: 50 })["us.idsSize51to100"], undefined);
+  for (const entity of ["large", "small", "micro"]) {
+    assert.equal(projectUS(entity, { [FeeVariable.idsCitationCount]: 75 })["us.idsSize51to100"], 20000);
+    assert.equal(projectUS(entity, { [FeeVariable.idsCitationCount]: 150 })["us.idsSize101to200"], 50000);
+    assert.equal(projectUS(entity, { [FeeVariable.idsCitationCount]: 250 })["us.idsSizeOver200"], 80000);
+  }
+
+  // 37 CFR 1.17(w) Continuing application fees.
+  assert.equal(projectUS("large", { [FeeVariable.continuingAgeYears]: 6 })["us.continuingApp6to9"], undefined);
+  assert.equal(projectUS("large", { [FeeVariable.continuingAgeYears]: 7 })["us.continuingApp6to9"], 270000);
+  assert.equal(projectUS("small", { [FeeVariable.continuingAgeYears]: 7 })["us.continuingApp6to9"], 108000);
+  assert.equal(projectUS("micro", { [FeeVariable.continuingAgeYears]: 7 })["us.continuingApp6to9"], 54000);
+  assert.equal(projectUS("large", { [FeeVariable.continuingAgeYears]: 10 })["us.continuingAppOver9"], 400000);
+  assert.equal(projectUS("small", { [FeeVariable.continuingAgeYears]: 10 })["us.continuingAppOver9"], 160000);
+  assert.equal(projectUS("micro", { [FeeVariable.continuingAgeYears]: 10 })["us.continuingAppOver9"], 80000);
+
+  // 37 CFR 1.17(e) RCE fees and 37 CFR 1.17(a) Extension of time fees.
+  assert.equal(projectUS("large", { [FeeVariable.rceCount]: 1 })["us.rceFirst"], 150000);
+  assert.equal(projectUS("small", { [FeeVariable.rceCount]: 2 })["us.rceSecondPlus"], 114400);
+  assert.equal(projectUS("micro", { [FeeVariable.eotMonths]: 1 })["us.eot1Month"], 4700);
+  assert.equal(projectUS("large", { [FeeVariable.eotMonths]: 5 })["us.eot5Months"], 339500);
+});
+
+test("ENG-13: EP extension/validation designation fees, start-date guards, and Moldova (MD) EPC membership", () => {
+  assert.equal(epMembership.contractingStates.size, 40);
+  assert.equal(epMembership.contractingStates.has("MD"), true, "MD is the 40th EPC contracting state");
+  assert.equal(epMembership.extensionAndValidationStates.size, 6);
+  assert.equal(epMembership.extensionAndValidationStates.has("MD"), false);
+  assert.equal(isExtensionOrValidationEligible("LA", "2025-04-01"), true);
+  assert.equal(isExtensionOrValidationEligible("LA", "2025-03-31"), false);
+  assert.equal(isExtensionOrValidationEligible("BA", "2004-12-01"), true);
+  assert.equal(isExtensionOrValidationEligible("BA", "2004-11-30"), false);
+
+  const epStatesAndFees: [string, string, number][] = [
+    ["BA", "EP:ep.extensionBA", 10200],
+    ["GE", "EP:ep.validationGE", 20000],
+    ["KH", "EP:ep.validationKH", 18000],
+    ["LA", "EP:ep.validationLA", 18000],
+    ["MA", "EP:ep.validationMA", 24000],
+    ["TN", "EP:ep.validationTN", 18000],
+  ];
+
+  // Filing date on/after 2025-04-01 makes all 6 states eligible (micro === standard: no Rule 7a(3) reduction).
+  for (const tier of ["standard", "micro"] as const) {
+    const plan = planFees(
+      {
+        offices: ["EP"],
+        entityTier: tier,
+        claimCount: 10,
+        independentCount: 1,
+        pages: 20,
+        filingDate: "2025-04-01",
+        grantDate: "2028-04-01",
+        epGrantPath: { classicValidation: { states: ["BA", "GE", "KH", "LA", "MA", "TN", "MD"] } },
+        targetCurrency: "EUR",
+        asOf: "2026-12-14",
+      },
+      data,
+    );
+    for (const [state, lineID, fee] of epStatesAndFees) {
+      assert.equal(
+        plan.lines.find((l) => l.id === lineID)?.amountMinor,
+        fee,
+        `${state} (${tier}) designation fee`,
+      );
+    }
+    assert.equal(
+      plan.routeNotes.some((n) => n.includes("unavailable for filing date")),
+      false,
+      "All 6 ext/val states and MD must be eligible on 2025-04-01",
+    );
+  }
+
+  // Filing date 2025-03-31 (1 day before LA entry into force): LA is excluded with explicit advisory note.
+  const preLAPlan = planFees(
+    {
+      offices: ["EP"],
+      entityTier: "standard",
+      claimCount: 10,
+      independentCount: 1,
+      pages: 20,
+      filingDate: "2025-03-31",
+      grantDate: "2028-03-31",
+      epGrantPath: { classicValidation: { states: ["LA", "MA"] } },
+      targetCurrency: "EUR",
+      asOf: "2026-12-14",
+    },
+    data,
+  );
+  assert.equal(preLAPlan.lines.find((l) => l.id === "EP:ep.validationLA"), undefined);
+  assert.equal(preLAPlan.lines.find((l) => l.id === "EP:ep.validationMA")?.amountMinor, 24000);
+  assert.ok(preLAPlan.routeNotes.some((n) => n.includes("LA") && n.includes("2025-04-01")));
+
+  // computeDeadlines also excludes ineligible LA from selectedClassicStates and emits advisory notes.
+  const preLADeadlines = computeDeadlines(
+    {
+      offices: ["EP"],
+      filingDate: "2025-03-31",
+      grantDate: "2028-03-31",
+      epGrantPath: { classicValidation: { states: ["LA", "MA"] } },
+      asOf: "2026-12-14",
+    },
+    data,
+  );
+  assert.deepEqual(preLADeadlines.epPostGrantFork?.selectedClassicStates, ["MA"]);
+  assert.ok(preLADeadlines.epPostGrantFork?.notes.some((n) => n.includes("LA") && n.includes("2025-04-01")));
+  assert.ok(preLADeadlines.routeNotes.some((n) => n.includes("LA") && n.includes("2025-04-01")));
+});
+
+test("ENG-13: WO.US supports all 6 bundled ISAs (US, EP, KR, AU, JP, SG) and flags unbundled ISAs", () => {
+  const expectedForeign: [string, string, number][] = [
+    ["EP", "WO.US:wo.us.searchEP", 223700],
+    ["KR", "WO.US:wo.us.searchKR", 86700],
+    ["AU", "WO.US:wo.us.searchAU", 155500],
+    ["JP", "WO.US:wo.us.searchJP", 105900],
+    ["SG", "WO.US:wo.us.searchSG", 181600],
+  ];
+
+  // ISA/US prices standard US search fee (with small/micro discounts).
+  const usPlan = planFees(
+    {
+      offices: ["WO.US"],
+      entityTier: "standard",
+      filingRoute: "pctNationalPhase",
+      pctISA: "US",
+      sheets: 30,
+      includedPhases: ["preGrant"],
+      targetCurrency: "USD",
+      asOf: "2026-12-14",
+    },
+    data,
+  );
+  assert.ok(usPlan.lines.some((l) => l.id === "WO.US:wo.us.searchUS"));
+  assert.deepEqual(usPlan.unpricedItems, []);
+
+  // Foreign bundled ISAs (EP, KR, AU, JP, SG) are uniform across entity tiers with zero unpriced items.
+  for (const [isa, lineID, amount] of expectedForeign) {
+    for (const tier of ["standard", "small", "micro"] as const) {
+      const plan = planFees(
+        {
+          offices: ["WO.US"],
+          entityTier: tier,
+          filingRoute: "pctNationalPhase",
+          pctISA: isa,
+          sheets: 30,
+          includedPhases: ["preGrant"],
+          targetCurrency: "USD",
+          asOf: "2026-12-14",
+        },
+        data,
+      );
+      assert.equal(plan.lines.find((l) => l.id === lineID)?.amountMinor, amount, `WO.US ISA/${isa} (${tier})`);
+      assert.equal(plan.lines.some((l) => l.id === "WO.US:wo.us.searchUS"), false);
+      assert.deepEqual(plan.unpricedItems, []);
+    }
+  }
+
+  // Unbundled ISAs (IL, PH) never silently charge ISA/US and emit explicit unpriced item + route note.
+  for (const isa of ["IL", "PH"]) {
+    const plan = planFees(
+      {
+        offices: ["WO.US"],
+        entityTier: "standard",
+        filingRoute: "pctNationalPhase",
+        pctISA: isa,
+        sheets: 30,
+        includedPhases: ["preGrant"],
+        targetCurrency: "USD",
+        asOf: "2026-12-14",
+      },
+      data,
+    );
+    assert.equal(plan.lines.some((l) => l.id === "WO.US:wo.us.searchUS"), false);
+    assert.deepEqual(plan.unpricedItems, [`WO.US:wo.us.search${isa}`]);
+    assert.ok(
+      plan.routeNotes.some((n) => n.includes(`ISA/${isa}`) && n.includes("US, EP, KR, AU, JP, SG")),
+      `WO.US ISA/${isa} must mention all 6 bundled ISAs`,
+    );
   }
 });

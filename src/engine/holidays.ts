@@ -114,6 +114,9 @@ function holidaysByEpochDay(year: number, calendar: OfficeHolidayCalendar): Map<
               if (wd === 6) add(base + 2, observed);
               else if (wd === 7) add(base + 1, observed);
               break;
+            case "sundayToMonday":
+              if (wd === 7) add(base + 1, observed);
+              break;
             case "usFederal":
               if (wd === 6) add(base - 1, observed);
               else if (wd === 7) add(base + 1, observed);

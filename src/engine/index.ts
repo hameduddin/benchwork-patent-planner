@@ -406,10 +406,12 @@ export {
   EPMembership,
   buildEPMembership,
   allowsUnitaryPatent,
+  isExtensionOrValidationEligible,
   unitaryPatentStates,
   unitaryPatentStatesForGrantDate,
   UNITARY_PATENT_FROM,
   UNITARY_EFFECT_IN_ROMANIA_FROM,
+  EXTENSION_VALIDATION_AGREEMENT_START_DATES,
 } from "./epMembership.ts";
 export type { EPMembershipData } from "./epMembership.ts";
 export {
@@ -422,6 +424,9 @@ export {
   cleanEPStates,
   validationStatesOf,
   usesDefaultClassicStates,
+  extensionValidationVariable,
+  isEligibleEPState,
+  ineligibleExtensionValidationNotes,
 } from "./epCountryRoutes.ts";
 export {
   evaluateEPPathGuidance,
@@ -440,8 +445,8 @@ export {
   parseEPGrantPathMode,
 } from "./epPathGuidance.ts";
 export { filingDateSources } from "./planner.ts";
-export { isExcessSizeSurcharge } from "./feeEngine.ts";
-export { holidayNotices } from "./holidays.ts";
+export { FeeVariable, feeScheduleProblems, isExcessSizeSurcharge, projectFees } from "./feeEngine.ts";
+export { adjustDeadline, holidayNotices } from "./holidays.ts";
 export { renewalBaseOnlyNote, RenewalEvent, renewalTimeline } from "./renewals.ts";
 export {
   OfficialFeeReferences,

@@ -815,16 +815,25 @@ test("passed UP deadline, NL closed-PCT notice, empty maintenance years, WO ISA 
   assert.ok((ctxN27.plan?.lines ?? []).some((l) => l.stage === "firstFiling" && l.included));
   assert.ok((ctxN27.plan?.grandTotalConvertedMinor ?? 0) > 0);
 
-  // RO/US + unbundled ISA/KR does not silently charge ISA/US search fee
+  // RO/US + unbundled ISA/IL does not silently charge ISA/US search fee; bundled ISA/KR prices cleanly
   const sH8 = defaultState();
   sH8.base = "pct";
   sH8.ro = "WO.US";
-  sH8.isa = "KR";
+  sH8.isa = "IL";
   sH8.offices = ["US"];
   const ctxH8 = makeCtx(sH8, "2026-12-14");
   const usSearchWrong = (ctxH8.plan?.lines ?? []).filter((l) => l.office === "WO.US" && /ISA\/US/.test(l.label));
-  assert.equal(usSearchWrong.length, 0, "RO/US + ISA/KR must not charge ISA/US search fee");
+  assert.equal(usSearchWrong.length, 0, "RO/US + ISA/IL must not charge ISA/US search fee");
   assert.ok((ctxH8.plan?.unpricedItems ?? []).some((u) => /search/i.test(u)));
+
+  const sH8KR = defaultState();
+  sH8KR.base = "pct";
+  sH8KR.ro = "WO.US";
+  sH8KR.isa = "KR";
+  sH8KR.offices = ["US"];
+  const ctxH8KR = makeCtx(sH8KR, "2026-12-14");
+  const krSearchLine = (ctxH8KR.plan?.lines ?? []).find((l) => l.id === "WO.US:wo.us.searchKR");
+  assert.equal(krSearchLine?.amountMinor, 86700, "RO/US + bundled ISA/KR must price KR search fee");
 });
 
 test("schedule data accuracy: RO/IB 90% isolation, JP Dec 28, GB renewal rollover, CH/SG/TR/BR fees, TH/CN rules", () => {

@@ -9,9 +9,11 @@ import {
   defaultClassicComparisonStates,
   EPCountryStrategy,
   EPCMembership,
+  ineligibleExtensionValidationNotes,
+  isEligibleEPState,
   validationStatesOf,
 } from "./epCountryRoutes.ts";
-import { buildEPMembership } from "./epMembership.ts";
+import { buildEPMembership, type EPMembershipData } from "./epMembership.ts";
 import { FeeError } from "./errors.ts";
 import { FeeVariable } from "./feeEngine.ts";
 import { closedDirectPCTOffices, deadlineRouteNotes, normalizeISA } from "./feeRules.ts";
@@ -355,6 +357,7 @@ function computeEPPostGrantFork(
   grantDate: string,
   strategy: EPCountryStrategy,
   filings: SettledFilings,
+  epMembership: EPMembershipData,
   input: DeadlinesInput,
   make: MilestoneBuilder,
 ): { summary: EPPostGrantForkSummary; milestones: ProjectMilestone[]; handled: Set<string> } {
@@ -365,20 +368,28 @@ function computeEPPostGrantFork(
   const nonUPStates = strategy.membership.nonUnitary;
   const defaultClassic = strategy.defaultClassicStates;
 
+  const epFilingDate = filings.filing("EP").filingDate;
   const path = filings.epPath.path;
-  let selectedClassic: string[];
-  let additionalClassic: string[];
+  let rawSelectedClassic: string[];
+  let rawAdditionalClassic: string[];
   if ("unitaryPatent" in path) {
-    selectedClassic = defaultClassic;
-    additionalClassic = validationStatesOf(path);
+    rawSelectedClassic = defaultClassic;
+    rawAdditionalClassic = validationStatesOf(path);
   } else if ("classicValidation" in path) {
     const clean = validationStatesOf(path);
-    selectedClassic = clean.length === 0 ? defaultClassic : clean;
-    additionalClassic = [];
+    rawSelectedClassic = clean.length === 0 ? defaultClassic : clean;
+    rawAdditionalClassic = [];
   } else {
-    selectedClassic = defaultClassic;
-    additionalClassic = [];
+    rawSelectedClassic = defaultClassic;
+    rawAdditionalClassic = [];
   }
+  const ineligibleNotes = ineligibleExtensionValidationNotes(
+    [...rawSelectedClassic, ...rawAdditionalClassic],
+    epFilingDate,
+    epMembership,
+  );
+  const selectedClassic = rawSelectedClassic.filter((s) => isEligibleEPState(s, epFilingDate, epMembership));
+  const additionalClassic = rawAdditionalClassic.filter((s) => isEligibleEPState(s, epFilingDate, epMembership));
 
   const allowsUP = filings.epPath.allowsUnitaryPatent;
   let up10: number | undefined = allowsUP ? 0 : undefined;
@@ -488,6 +499,7 @@ function computeEPPostGrantFork(
     "Classic validation under Art. 65 EPC is generally due within at least 3 months of mention of grant (some EPC states allow a longer period or require no separate validation step); the London Agreement reduces or eliminates specification translation requirements in participating states.",
   );
   notes.push(...strategy.comparisonNotes);
+  notes.push(...ineligibleNotes);
   for (const state of [...selectedClassic, ...additionalClassic]) {
     const note = feeSourceFor(state, input.feeSources)?.londonAgreementNote;
     if (note !== undefined) notes.push(`${state}: ${note}`);
@@ -1029,6 +1041,7 @@ export function computeProjectDeadlines(input: DeadlinesInput): ProjectDeadlines
     offices,
     epPath: filings.epPath,
     grantDate: filings.grantDate,
+    epFilingDate: filings.filing("EP").filingDate,
     surface,
     registry: input.feeSources,
     epMembership,
@@ -1061,7 +1074,7 @@ export function computeProjectDeadlines(input: DeadlinesInput): ProjectDeadlines
   };
   milestones.push(...evaluateDeadlineRules(input.deadlineRules, offices, ruleContext));
   if (filings.grantDate !== undefined && epStrategy) {
-    const r = computeEPPostGrantFork(filings.grantDate, epStrategy, filings, input, make);
+    const r = computeEPPostGrantFork(filings.grantDate, epStrategy, filings, epMembership, input, make);
     fork = r.summary;
     milestones.push(...r.milestones);
     for (const o of r.handled) handled.add(o);

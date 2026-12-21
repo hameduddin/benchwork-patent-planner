@@ -4,8 +4,14 @@
 import { computeSubtotals, optionalLines } from "./attorney.ts";
 import { isDate, patentYear } from "./dates.ts";
 import { resolveEntity, yearNumberForStage } from "./entity.ts";
-import { EPCountryStrategy, plansEP, validationStatesOf } from "./epCountryRoutes.ts";
-import { buildEPMembership } from "./epMembership.ts";
+import {
+  EPCountryStrategy,
+  extensionValidationVariable,
+  isEligibleEPState,
+  plansEP,
+  validationStatesOf,
+} from "./epCountryRoutes.ts";
+import { buildEPMembership, type EPMembershipData } from "./epMembership.ts";
 import { FeeError } from "./errors.ts";
 import { claimCountVariables, FeeTrigger, FeeVariable, isExcessSizeSurcharge, projectFees } from "./feeEngine.ts";
 import {
@@ -125,7 +131,7 @@ function validateDates(input: PlannerInput): void {
   }
 }
 
-function buildOfficeSpecs(filings: SettledFilings): OfficePlanSpec[] {
+function buildOfficeSpecs(filings: SettledFilings, epMembership: EPMembershipData): OfficePlanSpec[] {
   const baseOffices = filings.offices;
   const specs: OfficePlanSpec[] = [];
   const seen = new Set<string>(filings.epPath.dropsUnitaryPatent ? ["EP-UP"] : []);
@@ -140,13 +146,22 @@ function buildOfficeSpecs(filings: SettledFilings): OfficePlanSpec[] {
   if ("unitaryPatent" in path) {
     push("EP-UP", true, true);
   }
+  const epFilingDate = filings.filing("EP").filingDate;
   for (const state of validationStatesOf(path)) {
-    push(state, false, true);
+    if (isEligibleEPState(state, epFilingDate, epMembership)) {
+      push(state, false, true);
+    }
   }
   return specs;
 }
 
-function buildVariables(office: string, route: FeeFilingRoute, input: PlannerInput): Record<string, number> {
+function buildVariables(
+  office: string,
+  route: FeeFilingRoute,
+  filings: SettledFilings,
+  epMembership: EPMembershipData,
+  input: PlannerInput,
+): Record<string, number> {
   const vars: Record<string, number> = {
     [FeeVariable.filingPaid]: 0,
     [FeeVariable.examinationPaid]: 0,
@@ -163,6 +178,15 @@ function buildVariables(office: string, route: FeeFilingRoute, input: PlannerInp
   const sheets = input.sheets ?? input.pages;
   if (sheets !== undefined) vars[FeeVariable.sheetCount] = sheets;
   if (office.startsWith("WO.")) Object.assign(vars, woISAVariables(office, input.pctISA));
+  if (office === "EP") {
+    const epFilingDate = filings.filing("EP").filingDate;
+    for (const state of validationStatesOf(filings.epPath.path)) {
+      const varName = extensionValidationVariable(state);
+      if (varName !== undefined && isEligibleEPState(state, epFilingDate, epMembership)) {
+        vars[varName] = 1;
+      }
+    }
+  }
   Object.assign(vars, input.variablesOverride);
   return vars;
 }
@@ -256,7 +280,7 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
   const targetMinor = minorUnitsPerMajor(targetCurrency);
   if (targetMinor === undefined) throw new FeeError("badRate", `unknown target currency ${targetCurrency}`);
 
-  const specs = buildOfficeSpecs(filings);
+  const specs = buildOfficeSpecs(filings, epMembership);
   const allLines: FeePlannerLine[] = [];
   const officeTotals: FeePlannerOfficeTotal[] = [];
   const missingFX = new Set<string>();
@@ -364,7 +388,11 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
         office.startsWith("WO.") &&
         !Object.prototype.hasOwnProperty.call(input.variablesOverride, FeeVariable.isaUS) &&
         !Object.prototype.hasOwnProperty.call(input.variablesOverride, FeeVariable.isaEP) &&
-        !Object.prototype.hasOwnProperty.call(input.variablesOverride, FeeVariable.isaCA)
+        !Object.prototype.hasOwnProperty.call(input.variablesOverride, FeeVariable.isaCA) &&
+        !Object.prototype.hasOwnProperty.call(input.variablesOverride, FeeVariable.isaKR) &&
+        !Object.prototype.hasOwnProperty.call(input.variablesOverride, FeeVariable.isaAU) &&
+        !Object.prototype.hasOwnProperty.call(input.variablesOverride, FeeVariable.isaJP) &&
+        !Object.prototype.hasOwnProperty.call(input.variablesOverride, FeeVariable.isaSG)
       ) {
         const woRes = woISAResolution(office, input.pctISA);
         if (woRes.unpricedItemID !== undefined) recordUnpriced(woRes.unpricedItemID);
@@ -372,7 +400,7 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
       }
       const proj = projectFees(fs, {
         entity: fsEntity,
-        variables: buildVariables(office, effectiveRoute, input),
+        variables: buildVariables(office, effectiveRoute, filings, epMembership, input),
         eventDates: events.byTrigger,
         projectionDate: input.asOf,
       });
@@ -478,7 +506,7 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
           eventDates:
             events.nationalPhaseEntry !== undefined ? { [RenewalEvent.pctEntry]: events.nationalPhaseEntry } : undefined,
           grantedByEPO: spec.addedByEPGrantPath,
-          variables: buildVariables(office, effectiveRoute, input),
+          variables: buildVariables(office, effectiveRoute, filings, epMembership, input),
         });
         for (const id of timeline.unpriced) recordUnpriced(id);
         for (const need of timeline.needsInput ?? []) recordMissing(need.itemID, need.variable);
@@ -619,6 +647,7 @@ export function planUnified(input: PlannerInput): FeePlannerReport {
     offices: filings.offices,
     epPath: filings.epPath,
     grantDate: filings.grantDate,
+    epFilingDate: filings.filing("EP").filingDate,
     surface,
     registry: input.feeSources,
     epMembership,

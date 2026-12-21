@@ -5,11 +5,14 @@
 import {
   allowsUnitaryPatent,
   type EPMembershipData,
+  EXTENSION_VALIDATION_AGREEMENT_START_DATES,
+  isExtensionOrValidationEligible,
   UNITARY_EFFECT_IN_ROMANIA_FROM,
   UNITARY_PATENT_FROM,
   unitaryPatentStatesForGrantDate,
 } from "./epMembership.ts";
 import { FeeError } from "./errors.ts";
+import { FeeVariable } from "./feeEngine.ts";
 import { closedDirectPCTOffices, resolveRoute } from "./feeRules.ts";
 import { normalizeOffices } from "./offices.ts";
 import type { EPGrantPath, FeeFilingRoute, FeePlanSurface, FeeSourceRegistry } from "./types.ts";
@@ -32,6 +35,62 @@ export function validationStatesOf(path: EPGrantPath): string[] {
   if ("unitaryPatent" in path) return cleanEPStates(path.unitaryPatent.additionalClassicStates);
   if ("classicValidation" in path) return cleanEPStates(path.classicValidation.states);
   return [];
+}
+
+/** Maps an EPO extension/validation state code to its `FeeVariable` flag in `fees/EP.json`. */
+export function extensionValidationVariable(state: string): string | undefined {
+  switch (state) {
+    case "BA":
+      return FeeVariable.epExtBA;
+    case "GE":
+      return FeeVariable.epValGE;
+    case "KH":
+      return FeeVariable.epValKH;
+    case "LA":
+      return FeeVariable.epValLA;
+    case "MA":
+      return FeeVariable.epValMA;
+    case "TN":
+      return FeeVariable.epValTN;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Returns `true` unless `state` is an EPO extension/validation state whose bilateral agreement entered into force
+ * strictly after `filingDate`.
+ */
+export function isEligibleEPState(
+  state: string,
+  filingDate: string | undefined,
+  epMembership: EPMembershipData,
+): boolean {
+  if (!epMembership.extensionAndValidationStates.has(state)) return true;
+  return isExtensionOrValidationEligible(state, filingDate);
+}
+
+/** Plain-language advisory notes for any extension/validation states in `states` ineligible for `filingDate`. */
+export function ineligibleExtensionValidationNotes(
+  states: readonly string[],
+  filingDate: string | undefined,
+  epMembership: EPMembershipData,
+): string[] {
+  if (filingDate === undefined || filingDate.length === 0) return [];
+  const out: string[] = [];
+  for (const state of states) {
+    if (!epMembership.extensionAndValidationStates.has(state)) continue;
+    if (isExtensionOrValidationEligible(state, filingDate)) continue;
+    const startDate = Object.prototype.hasOwnProperty.call(EXTENSION_VALIDATION_AGREEMENT_START_DATES, state)
+      ? EXTENSION_VALIDATION_AGREEMENT_START_DATES[state]
+      : undefined;
+    if (startDate === undefined) continue;
+    const kind = state === "BA" ? "extension" : "validation";
+    out.push(
+      `EP ${kind} in ${state} is unavailable for filing date ${filingDate}: the EPO-${state} ${kind} agreement entered into force on ${startDate} (the European or PCT filing date must be on or after ${startDate}).`,
+    );
+  }
+  return out;
 }
 
 /** The classic side of the comparison on `path` uses the default states, not states the user chose. */
@@ -324,6 +383,7 @@ export class EPCountryStrategy {
   readonly closedOnPCT: string[];
   private readonly settled: EPSettledPath;
   private readonly grantDate?: string;
+  private readonly epFilingDate?: string;
   private readonly surface: FeePlanSurface;
   private readonly epMembership: EPMembershipData;
 
@@ -333,6 +393,7 @@ export class EPCountryStrategy {
     closedOnPCT: string[],
     settled: EPSettledPath,
     grantDate: string | undefined,
+    epFilingDate: string | undefined,
     surface: FeePlanSurface,
     epMembership: EPMembershipData,
   ) {
@@ -341,6 +402,7 @@ export class EPCountryStrategy {
     this.closedOnPCT = closedOnPCT;
     this.settled = settled;
     this.grantDate = grantDate;
+    this.epFilingDate = epFilingDate;
     this.surface = surface;
     this.epMembership = epMembership;
   }
@@ -349,6 +411,7 @@ export class EPCountryStrategy {
     offices: readonly string[];
     epPath: EPSettledPath;
     grantDate?: string;
+    epFilingDate?: string;
     surface: FeePlanSurface;
     registry?: FeeSourceRegistry;
     epMembership: EPMembershipData;
@@ -363,6 +426,7 @@ export class EPCountryStrategy {
       countries.filter((o) => args.isClosedOnPCT(o)),
       args.epPath,
       args.grantDate,
+      args.epFilingDate,
       args.surface,
       args.epMembership,
     );
@@ -406,6 +470,9 @@ export class EPCountryStrategy {
     if (missing !== undefined) notes.push(missing);
     const assumed = this.assumedStatesNote;
     if (assumed !== undefined) notes.push(assumed);
+    notes.push(
+      ...ineligibleExtensionValidationNotes(validationStatesOf(this.path), this.epFilingDate, this.epMembership),
+    );
     for (const office of this.closedOnPCT) notes.push(this.closedRouteNote(office));
     return notes;
   }

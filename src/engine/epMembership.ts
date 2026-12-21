@@ -10,6 +10,19 @@ export const UNITARY_PATENT_FROM = "2023-06-01";
 /** Date from which unitary effect extends to Romania, the 18th participating Member State. */
 export const UNITARY_EFFECT_IN_ROMANIA_FROM = "2024-09-01";
 
+/**
+ * Entry-into-force dates (`YYYY-MM-DD`) for the EPO extension/validation agreements.
+ * An application's European or PCT filing date must be on or after this date to designate the state.
+ */
+export const EXTENSION_VALIDATION_AGREEMENT_START_DATES: Readonly<Record<string, string>> = {
+  BA: "2004-12-01",
+  GE: "2024-01-15",
+  KH: "2018-03-01",
+  LA: "2025-04-01",
+  MA: "2015-03-01",
+  TN: "2017-12-01",
+};
+
 export interface EPMembershipData {
   readonly contractingStates: ReadonlySet<string>;
   readonly extensionAndValidationStates: ReadonlySet<string>;
@@ -38,6 +51,21 @@ export function buildEPMembership(table: OfficialReferencesTable | undefined): E
     ),
     unitaryPatentStates: new Set(officialReferenceEntry(table, "unitary_patent_participation")?.states ?? []),
   };
+}
+
+/**
+ * Returns `true` when `state` is an EPO extension/validation state eligible for `filingDate`
+ * (unspecified/malformed `filingDate` defaults to eligible; valid `YYYY-MM-DD` must be `>= startDate`).
+ */
+export function isExtensionOrValidationEligible(state: string, filingDate?: string): boolean {
+  const code = state.trim().toUpperCase();
+  const startDate = Object.prototype.hasOwnProperty.call(EXTENSION_VALIDATION_AGREEMENT_START_DATES, code)
+    ? EXTENSION_VALIDATION_AGREEMENT_START_DATES[code]
+    : undefined;
+  if (startDate === undefined) return false;
+  const filing = normalizedCivilDate(filingDate);
+  if (filing === undefined) return true;
+  return filing >= startDate;
 }
 
 /**
@@ -81,7 +109,9 @@ export function unitaryPatentStates(
 export const EPMembership = {
   unitaryPatentFrom: UNITARY_PATENT_FROM,
   unitaryEffectInRomaniaFrom: UNITARY_EFFECT_IN_ROMANIA_FROM,
+  extensionValidationAgreementStartDates: EXTENSION_VALIDATION_AGREEMENT_START_DATES,
   fromTable: buildEPMembership,
+  isExtensionOrValidationEligible,
   allowsUnitaryPatent,
   unitaryPatentStates,
   unitaryPatentStatesForGrantDate,

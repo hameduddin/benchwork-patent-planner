@@ -48,17 +48,31 @@
           "toDate": "2023-05-01"
         },
         {
-          "citation": "Art. 2(1) RFees (OJ EPO 2024 A3; 2026 A2); Art. 2(1) item 1 RFees (OJ EPO 2024 A3; 2026 A2)",
-          "cliffDate": "2024-04-01",
+          "citation": "EPO-GE Validation Agreement (OJ EPO 2023, A104)",
+          "cliffDate": "2024-01-15",
           "dateKey": "grant",
-          "direction": "entered",
+          "direction": "crossedBackward",
           "fromDate": "2025-01-15",
-          "id": "feeScheduleBeforeEarliest:EP:grant:2024-04-01",
-          "kind": "feeScheduleBeforeEarliest",
+          "id": "feeScheduleEffectiveStep:EP:grant:2024-01-15",
+          "kind": "feeScheduleEffectiveStep",
           "office": "EP",
           "severity": "warning",
           "sourceURL": "https://www.epo.org/en/legal/official-journal/2026/01/a2.html",
-          "summary": "EP: Grant date (2023-05-01) precedes earliest recorded fee schedule (2024-04-01); fees may be unpriced.",
+          "summary": "EP: Grant date moves before tariff schedule effective 2024-01-15 (reverting to 2018-03-01 schedule).",
+          "toDate": "2023-05-01"
+        },
+        {
+          "citation": "Art. 2(1) RFees (OJ EPO 2024 A3; 2026 A2); Art. 2(1) item 1 RFees (OJ EPO 2024 A3; 2026 A2)",
+          "cliffDate": "2024-04-01",
+          "dateKey": "grant",
+          "direction": "crossedBackward",
+          "fromDate": "2025-01-15",
+          "id": "feeScheduleEffectiveStep:EP:grant:2024-04-01",
+          "kind": "feeScheduleEffectiveStep",
+          "office": "EP",
+          "severity": "warning",
+          "sourceURL": "https://www.epo.org/en/legal/official-journal/2026/01/a2.html",
+          "summary": "EP: Grant date moves before tariff schedule effective 2024-04-01 (reverting to 2024-01-15 schedule).",
           "toDate": "2023-05-01"
         },
         {

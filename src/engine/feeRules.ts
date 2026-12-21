@@ -123,17 +123,26 @@ export interface WOISAResolution {
 }
 
 /**
- * Resolves `isaUS`, `isaEP`, `isaCA` flags for a PCT Receiving Office (`WO.*`) schedule.
+ * Resolves `isa*` flags for a PCT Receiving Office (`WO.*`) schedule.
  * Never silently misprices an unbundled ISA as another authority, and never silently charges
  * `ISA/EP` at `WO.IB` when no ISA was selected (H8).
  */
 export function woISAResolution(office: string, pctISA: string | undefined): WOISAResolution {
   const isa = normalizeISA(pctISA);
-  const none: Record<string, number> = { isaCA: 0, isaEP: 0, isaUS: 0 };
+  const none: Record<string, number> = {
+    isaCA: 0,
+    isaEP: 0,
+    isaUS: 0,
+    isaKR: 0,
+    isaAU: 0,
+    isaJP: 0,
+    isaSG: 0,
+  };
+  const only = (key: string): Record<string, number> => ({ ...none, [key]: 1 });
   switch (office) {
     case "WO.CA":
       if (isa === undefined || isa === "CA") {
-        return { variables: { isaCA: 1, isaEP: 0, isaUS: 0 } };
+        return { variables: only("isaCA") };
       }
       return {
         variables: none,
@@ -142,7 +151,7 @@ export function woISAResolution(office: string, pctISA: string | undefined): WOI
       };
     case "WO.EP":
       if (isa === undefined || isa === "EP") {
-        return { variables: { isaCA: 0, isaEP: 1, isaUS: 0 } };
+        return { variables: only("isaEP") };
       }
       return {
         variables: none,
@@ -150,21 +159,31 @@ export function woISAResolution(office: string, pctISA: string | undefined): WOI
         note: `WO.EP: Search fee for ISA/${isa} is not bundled in the WO.EP schedule (bundled search fee: EP); international search fee omitted.`,
       };
     case "WO.US":
-      if (isa === undefined || isa === "US") {
-        return { variables: { isaCA: 0, isaEP: 0, isaUS: 1 } };
+      switch (isa) {
+        case undefined:
+        case "US":
+          return { variables: only("isaUS") };
+        case "EP":
+          return { variables: only("isaEP") };
+        case "KR":
+          return { variables: only("isaKR") };
+        case "AU":
+          return { variables: only("isaAU") };
+        case "JP":
+          return { variables: only("isaJP") };
+        case "SG":
+          return { variables: only("isaSG") };
+        default:
+          return {
+            variables: none,
+            unpricedItemID: `wo.us.search${isa}`,
+            note: `WO.US: Search fee for ISA/${isa} is not bundled in the WO.US schedule (bundled search fees: US, EP, KR, AU, JP, SG); international search fee omitted.`,
+          };
       }
-      if (isa === "EP") {
-        return { variables: { isaCA: 0, isaEP: 1, isaUS: 0 } };
-      }
-      return {
-        variables: none,
-        unpricedItemID: `wo.us.search${isa}`,
-        note: `WO.US: Search fee for ISA/${isa} is not bundled in the WO.US schedule (bundled search fees: US, EP); international search fee omitted.`,
-      };
     case "WO.IB":
-      if (isa === "US") return { variables: { isaCA: 0, isaEP: 0, isaUS: 1 } };
-      if (isa === "CA") return { variables: { isaCA: 1, isaEP: 0, isaUS: 0 } };
-      if (isa === "EP") return { variables: { isaCA: 0, isaEP: 1, isaUS: 0 } };
+      if (isa === "US") return { variables: only("isaUS") };
+      if (isa === "CA") return { variables: only("isaCA") };
+      if (isa === "EP") return { variables: only("isaEP") };
       if (isa !== undefined) {
         return {
           variables: none,
@@ -182,7 +201,7 @@ export function woISAResolution(office: string, pctISA: string | undefined): WOI
   }
 }
 
-/** isaUS / isaEP / isaCA flags for a PCT receiving-office (`WO.*`) schedule. */
+/** `isa*` flags for a PCT receiving-office (`WO.*`) schedule. */
 export function woISAVariables(office: string, pctISA: string | undefined): Record<string, number> {
   return woISAResolution(office, pctISA).variables;
 }

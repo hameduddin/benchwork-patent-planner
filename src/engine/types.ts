@@ -398,7 +398,7 @@ export interface SearchAuthorityTable {
   receivingOffices: ReceivingOfficeAuthorities[];
 }
 
-export type HolidayWeekendRoll = "none" | "nextMonday" | "usFederal" | "caChristmasBoxing";
+export type HolidayWeekendRoll = "none" | "nextMonday" | "sundayToMonday" | "usFederal" | "caChristmasBoxing";
 export type HolidayRuleKind = "fixed" | "nthWeekday" | "weekdayBefore" | "easterOffset";
 
 export interface HolidayRecurrence {

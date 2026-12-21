@@ -32,8 +32,22 @@ export const FeeVariable = {
   isaUS: "isaUS",
   isaEP: "isaEP",
   isaCA: "isaCA",
+  isaKR: "isaKR",
+  isaAU: "isaAU",
+  isaJP: "isaJP",
+  isaSG: "isaSG",
   pctNationalPhase: "pctNationalPhase",
   searchRequested: "searchRequested",
+  idsCitationCount: "idsCitationCount",
+  continuingAgeYears: "continuingAgeYears",
+  rceCount: "rceCount",
+  eotMonths: "eotMonths",
+  epExtBA: "epExtBA",
+  epValGE: "epValGE",
+  epValKH: "epValKH",
+  epValLA: "epValLA",
+  epValMA: "epValMA",
+  epValTN: "epValTN",
 } as const;
 
 export const allFeeVariables: ReadonlySet<string> = new Set(Object.values(FeeVariable));
@@ -285,11 +299,31 @@ export function feeScheduleProblems(s: FeeSchedule): string[] {
   return out;
 }
 
-/** The 0/1 variables that mean "no" when the caller does not give them: a direct filing, no earlier search request. */
+/** Opt-in variables that mean "none/no" (`0`) when the caller does not give them. */
+const OPT_IN_ZERO_VARIABLES: readonly string[] = [
+  FeeVariable.pctNationalPhase,
+  FeeVariable.searchRequested,
+  FeeVariable.isaKR,
+  FeeVariable.isaAU,
+  FeeVariable.isaJP,
+  FeeVariable.isaSG,
+  FeeVariable.idsCitationCount,
+  FeeVariable.continuingAgeYears,
+  FeeVariable.rceCount,
+  FeeVariable.eotMonths,
+  FeeVariable.epExtBA,
+  FeeVariable.epValGE,
+  FeeVariable.epValKH,
+  FeeVariable.epValLA,
+  FeeVariable.epValMA,
+  FeeVariable.epValTN,
+];
+
 export function withFeeVariableDefaults(variables: Record<string, number>): Record<string, number> {
   const out: Record<string, number> = { ...variables };
-  if (!has(out, FeeVariable.pctNationalPhase)) out[FeeVariable.pctNationalPhase] = 0;
-  if (!has(out, FeeVariable.searchRequested)) out[FeeVariable.searchRequested] = 0;
+  for (const key of OPT_IN_ZERO_VARIABLES) {
+    if (!has(out, key)) out[key] = 0;
+  }
   return out;
 }
 
