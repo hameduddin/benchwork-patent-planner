@@ -21,10 +21,6 @@
     "payload": {
       "asOf": "2026-12-10",
       "counselNotice": "All projected dates and remedies are informational summaries of published patent office practice manuals and must be confirmed with qualified patent counsel.",
-      "dateAnomalies": [
-        "AU: Statutory examination request deadline (2030-01-20) falls after the grant date (2028-03-03). Examination must be requested before grant — request examination earlier or adjust the expected grant date.",
-        "NZ: Statutory examination request deadline (2030-01-20) falls after the grant date (2028-03-03). Examination must be requested before grant — request examination earlier or adjust the expected grant date."
-      ],
       "disclaimer": "Projection only, not an invoice or legal advice. Confirm all dates and official fees against the relevant patent office schedule and with qualified patent counsel.",
       "filingRoute": "direct",
       "graceAlerts": [],
@@ -12478,6 +12474,26 @@
       "priorityRestorationAlerts": [],
       "routeNotes": [],
       "staleScheduleWarnings": [],
+      "timingNotices": [
+        {
+          "assumedBeforeAnchor": "grant",
+          "assumedBeforeDate": "2028-03-03",
+          "cutoffDate": "2030-01-20",
+          "group": "exam_request",
+          "message": "AU: Statutory examination request cutoff is 2030-01-20. Examination can be requested anytime up to that cutoff (often at filing); an expected grant on 2028-03-03 assumes examination is requested earlier.",
+          "office": "AU",
+          "ruleID": "au.examRequest"
+        },
+        {
+          "assumedBeforeAnchor": "grant",
+          "assumedBeforeDate": "2028-03-03",
+          "cutoffDate": "2030-01-20",
+          "group": "exam_request",
+          "message": "NZ: Statutory examination request cutoff is 2030-01-20. Examination can be requested anytime up to that cutoff (often at filing); an expected grant on 2028-03-03 assumes examination is requested earlier.",
+          "office": "NZ",
+          "ruleID": "nz.examRequest"
+        }
+      ],
       "unverifiedScheduleWarnings": [
         "AE fee schedule (asOf 2026-12-08, https://www.moec.gov.ae/en/): Unverified; confirm against official schedule.",
         "AE renewal schedule (asOf 2026-12-08, https://www.moec.gov.ae/en/): Unverified; confirm against official schedule.",

@@ -10,6 +10,7 @@ import {
   formatFeeMoney,
   formattedDisclosureGraceLines,
   formatUnpricedItemTag,
+  groupTimingNotices,
   mapDeadlinesSnapshot,
   mapPlanSnapshot,
   milestoneTimingLabel,
@@ -479,6 +480,12 @@ function renderDeadlinesSection(deadlines: DeadlinesSnapshot): string {
     (deadlines.dateAnomalies?.length ?? 0) > 0
       ? `<div class="notice-banner"><strong>Date-Order Warnings:</strong><ul>${deadlines.dateAnomalies!.map((a) => `<li>${esc(a)}</li>`).join("\n")}</ul></div>\n`
       : "";
+  const timingNoticeHTML = groupTimingNotices(deadlines.timingNotices)
+    .map(
+      (g) =>
+        `<div class="notice-banner"><strong>${esc(g.titledHeading)}:</strong><ul>${g.items.map((i) => `<li>${esc(i.message)}</li>`).join("\n")}</ul></div>\n`,
+    )
+    .join("");
   const graceNotice =
     deadlines.graceAlerts.length > 0
       ? `<div class="notice-banner"><strong>Disclosure &amp; Grace Period Deadlines:</strong><ul>${formattedDisclosureGraceLines(deadlines.graceAlerts).map((g) => `<li>${esc(g)}</li>`).join("\n")}</ul></div>\n`
@@ -489,7 +496,7 @@ function renderDeadlinesSection(deadlines: DeadlinesSnapshot): string {
       : "";
   return `<section class="card">
   <h2>Project Deadlines (as of ${esc(deadlines.asOf)})</h2>
-  ${anomalyNotice}${graceNotice}${truncationNotice}<table>
+  ${anomalyNotice}${timingNoticeHTML}${graceNotice}${truncationNotice}<table>
     <thead><tr><th>Date</th><th>Office</th><th>Category</th><th>Milestone</th><th>Timing</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>

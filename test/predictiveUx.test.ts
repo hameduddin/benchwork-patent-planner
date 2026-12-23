@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   buildEPMembership,
+  buildSummary,
   computeDeadlines,
   computeContextualSuggestions,
   loadEngineData,
@@ -425,18 +426,84 @@ test("Exam request cutoffs after expected grant stay in calm Notices (not red er
   assert.match(dlHtml, /NZ: Statutory examination request cutoff is/);
   assert.match(dlHtml, /Examination can be requested anytime up to that cutoff/);
 
+  // Structured timingNotices power Notices UI, Topic Summaries, and Email Blurbs (no regex needed)
+  assert.deepEqual(ctx.dl?.dateAnomalies ?? [], []);
+  assert.equal(ctx.dl?.timingNotices?.length, 4);
+  assert.deepEqual(
+    ctx.dl?.timingNotices?.map((n) => n.office),
+    ["AU", "CA", "DE", "NZ"],
+  );
+  const execSummary = buildSummary({
+    topic: "executive",
+    deadlines: ctx.dl as never,
+  });
+  assert.match(execSummary.plainText, /Examination request timing/);
+  assert.match(execSummary.plainText, /CA: Statutory examination request cutoff is 2030-03-01/);
+  assert.doesNotMatch(execSummary.plainText, /Date-Order Warnings/);
+
+  // Generalized outerCutoffBefore + timingNoticeGroup works for future rules (e.g. priority_document) without engine edits
+  const customRule = {
+    ...data.deadlineRules.rules[0],
+    id: "us.priorityDoc.test",
+    enabled: true,
+    offices: ["US"],
+    excludeOffices: [],
+    category: "prosecution",
+    stage: "firstFiling",
+    title: "US Certified Priority Document Cutoff",
+    detail: "Submit certified priority document or DAS access code within 16 months of priority.",
+    requireAllTerms: false,
+    terms: [
+      {
+        anchor: "priority",
+        offsetMonths: 16,
+        offsetDays: 0,
+        useAdjusted: false,
+        snap: "none" as const,
+        route: "any",
+        requireDates: [],
+        forbidDates: [],
+        useOfficePriority: false,
+      },
+    ],
+    route: "any",
+    onlyISA: [],
+    excludeISA: [],
+    requireDates: ["priority"],
+    forbidDates: [],
+    disclosureKind: "any",
+    epGrantPath: [],
+    rollDirection: "forward" as const,
+    outerCutoffBefore: "grant",
+    timingNoticeGroup: "priority_document" as const,
+  };
+  const customData = {
+    ...data,
+    deadlineRules: { ...data.deadlineRules, rules: [...data.deadlineRules.rules, customRule] },
+  };
+  const customReport = computeDeadlines(
+    {
+      offices: ["US"],
+      priorityDate: "2026-03-01",
+      filingDate: "2026-03-01",
+      grantDate: "2027-01-01",
+      asOf: "2026-04-01",
+    },
+    customData,
+  );
+  assert.equal(customReport.dateAnomalies, undefined);
+  assert.equal(customReport.timingNotices?.length, 1);
+  assert.equal(customReport.timingNotices?.[0].group, "priority_document");
+  assert.match(
+    customReport.timingNotices?.[0].message ?? "",
+    /US: Statutory priority document submission cutoff is 2027-07-01/,
+  );
+
   // Genuine inverted date order (grant before filing) MUST still trigger the red error banner
   ctx.s.grant = { on: true, value: "2025-03-01" };
   const invertedHtml = renderDeadlines(ctx);
   assert.match(invertedHtml, /data-testid="date-anomaly-banner"/);
   assert.match(invertedHtml, /Date order issue detected/);
-
-  // Summary UI sanitizer rewrites exam-cutoff text cleanly
-  const sanitized = sanitizeSummaryTextForUI(
-    "CA: Statutory examination request deadline (2030-12-23) falls after the grant date (2029-12-23). Examination must be requested before grant — request examination earlier or adjust the expected grant date.",
-  );
-  assert.match(sanitized, /Statutory examination request cutoff is 2030-12-23/);
-  assert.match(sanitized, /anytime up to that cutoff/);
 
   // Paid checkbox includes clear explanatory tooltip
   ctx.s.mode = "fees";

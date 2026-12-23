@@ -1,7 +1,14 @@
 // Project Deadlines tab, mirroring the desktop app's ProjectDeadlinesView:
 // filters, banners, EPO fork summary and the Timeline / Compact / List views.
 
-import { allowsUnitaryPatent, detectDateAnomalies, timelineMilestoneID, type ProjectDateKey } from "../engine/index.ts";
+import {
+  allowsUnitaryPatent,
+  detectDateAnomalies,
+  groupTimingNotices,
+  timelineMilestoneID,
+  type DeadlineTimingNotice,
+  type ProjectDateKey,
+} from "../engine/index.ts";
 import { minorUnitsPerMajor } from "../engine/fx.ts";
 import { officeLabel, type Ctx } from "./ctx.ts";
 import { addMonths, isDate, prettyDate, relativeLabel } from "./dates.ts";
@@ -311,28 +318,17 @@ function renderDisclosureSummaryTop(ctx: Ctx): string {
   </div>`;
 }
 
-const EXAM_CUTOFF_ANOMALY_RE =
-  /^([A-Z]{2,3}(?:-[A-Z0-9]+)?):\s*Statutory examination request deadline \(([^)]+)\) falls after the grant date \(([^)]+)\)\..*$/i;
-
-function formatExamCutoffNotice(raw: string): string | undefined {
-  const m = EXAM_CUTOFF_ANOMALY_RE.exec(raw.trim());
-  if (!m) return undefined;
-  const [, office, examCutoff, grantDay] = m;
-  return `${office}: Statutory examination request cutoff is ${prettyDate(examCutoff)} (${examCutoff}). Examination can be requested anytime up to that cutoff (often at filing); an expected grant on ${prettyDate(grantDay)} assumes examination is requested earlier.`;
+function formatTimingNoticeForUI(notice: DeadlineTimingNotice): string {
+  return notice.message
+    .replace(notice.cutoffDate, `${prettyDate(notice.cutoffDate)} (${notice.cutoffDate})`)
+    .replace(notice.assumedBeforeDate, prettyDate(notice.assumedBeforeDate));
 }
 
 function banners(ctx: Ctx, shown: number, total: number): string {
   const { dl, s } = ctx;
   if (!dl) return "";
   let out = "";
-  const allAnomalies = [...new Set([...(dl.dateAnomalies ?? []), ...activeDateAnomalies(s)])];
-  const examCutoffNotices: string[] = [];
-  const anomalies: string[] = [];
-  for (const w of allAnomalies) {
-    const formatted = formatExamCutoffNotice(w);
-    if (formatted) examCutoffNotices.push(formatted);
-    else anomalies.push(w);
-  }
+  const anomalies = [...new Set([...(dl.dateAnomalies ?? []), ...activeDateAnomalies(s)])];
   if (anomalies.length) {
     out += `<div class="pf-callout error" role="alert" data-testid="date-anomaly-banner"><div class="pf-strong">Date order issue detected</div>
       <ul class="pf-small">${anomalies.map((w) => `<li>${escUi(w)}</li>`).join("")}</ul>
@@ -354,8 +350,10 @@ function banners(ctx: Ctx, shown: number, total: number): string {
   const uniqueHol = [...new Set(dl.holidayNotices ?? [])];
   const uniqueRouteNotes = [...new Set(dl.routeNotes)];
   const infoSections: string[] = [];
-  if (examCutoffNotices.length) {
-    infoSections.push(`<div><strong>Examination request timing (${examCutoffNotices.length})</strong><ul>${examCutoffNotices.map((n) => `<li>${escUi(n)}</li>`).join("")}</ul></div>`);
+  for (const group of groupTimingNotices(dl.timingNotices)) {
+    infoSections.push(
+      `<div><strong>${esc(group.titledHeading)}</strong><ul>${group.items.map((n) => `<li>${escUi(formatTimingNoticeForUI(n))}</li>`).join("")}</ul></div>`,
+    );
   }
   if (unverified.length) {
     const offices = [...new Set(unverified.map((w) => w.split(" ")[0]))].sort();

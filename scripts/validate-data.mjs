@@ -210,6 +210,49 @@ function checkDataFiles(opts) {
     fail("map-coverage.json EP-UP members expected >= 18 incl. RO");
   }
   info(`map-coverage.json: ${mapCov.regionalOffices.length} regional offices, ${mapCov.regionPresets.length} region presets`);
+
+  const dlRulesPath = join(dataDir, "tables", "deadline-rules.json");
+  if (!existsSync(dlRulesPath)) fail(`Missing ${dlRulesPath}`);
+  const dlRules = JSON.parse(readFileSync(dlRulesPath, "utf8"));
+  const validGroups = new Set(["exam_request", "priority_document", "priority_claim", "formalities"]);
+  const validAnchors = new Set([
+    "disclosure",
+    "priority",
+    "filing",
+    "officeFiling",
+    "pctFiling",
+    "priorityOrFiling",
+    "effectiveFiling",
+    "publication",
+    "grant",
+  ]);
+  const ruleIDs = new Set((dlRules.rules ?? []).map((r) => r.id));
+  let outerCutoffCount = 0;
+  for (const r of dlRules.rules ?? []) {
+    const hasAnchor = typeof r.outerCutoffBefore === "string" && r.outerCutoffBefore.length > 0;
+    const hasGroup = typeof r.timingNoticeGroup === "string" && r.timingNoticeGroup.length > 0;
+    if (hasAnchor !== hasGroup) {
+      fail(`deadline-rules.json rule '${r.id}' must set both outerCutoffBefore and timingNoticeGroup together`);
+    }
+    if (hasAnchor) {
+      outerCutoffCount++;
+      if (!validGroups.has(r.timingNoticeGroup)) {
+        fail(`deadline-rules.json rule '${r.id}' has unknown timingNoticeGroup '${r.timingNoticeGroup}'`);
+      }
+      const a = r.outerCutoffBefore;
+      const okAnchor =
+        validAnchors.has(a) ||
+        (a.startsWith("event:") && a.length > 6) ||
+        (a.startsWith("rule:") && ruleIDs.has(a.slice(5)));
+      if (!okAnchor) {
+        fail(`deadline-rules.json rule '${r.id}' has invalid outerCutoffBefore '${a}'`);
+      }
+    }
+  }
+  if (outerCutoffCount < 30) {
+    fail(`deadline-rules.json expected >= 30 rules with outerCutoffBefore/timingNoticeGroup, got ${outerCutoffCount}`);
+  }
+  info(`deadline-rules.json: ${dlRules.rules.length} rules (${outerCutoffCount} with outerCutoffBefore timing notices)`);
 }
 
 function runNpm(scriptName) {

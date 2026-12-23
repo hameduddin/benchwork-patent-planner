@@ -208,6 +208,7 @@ export interface DeadlinesReport {
   disclaimer: string;
   holidayNotices?: string[];
   dateAnomalies?: string[];
+  timingNotices?: import("../engine/types.ts").DeadlineTimingNotice[];
 }
 
 export interface FeeSourceEntry {

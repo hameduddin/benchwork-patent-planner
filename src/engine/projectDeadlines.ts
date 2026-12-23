@@ -29,7 +29,10 @@ import {
 } from "./settledFilings.ts";
 import type {
   DeadlineHolidaysTable,
+  DeadlineRule,
   DeadlineRulesTable,
+  DeadlineTimingNotice,
+  DeadlineTimingNoticeGroup,
   DisclosureKind,
   EPGrantPath,
   EPPostGrantForkSummary,
@@ -723,7 +726,7 @@ function computeStatutoryTermExpiryMilestones(
   return out;
 }
 
-function detectDateAnomaliesForDeadlines(filings: SettledFilings, milestones: ProjectMilestone[]): string[] {
+function detectDateAnomaliesForDeadlines(filings: SettledFilings): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   const add = (msg: string): void => {
@@ -789,20 +792,177 @@ function detectDateAnomaliesForDeadlines(filings: SettledFilings, milestones: Pr
     }
   }
 
-  // Flag when a statutory examination request deadline falls after the assumed/entered grant date (e.g. CA 48m vs 3yr grant) (M6).
-  const checkedExamOffices = new Set<string>();
+  return out;
+}
+
+const TIMING_NOTICE_GROUP_ORDER: Record<DeadlineTimingNoticeGroup, number> = {
+  exam_request: 0,
+  priority_document: 1,
+  priority_claim: 2,
+  formalities: 3,
+};
+
+function matchingDeadlineRule(
+  ms: ProjectMilestone,
+  rulesByID: Map<string, DeadlineRule>,
+): DeadlineRule | undefined {
+  const exact = rulesByID.get(ms.id);
+  if (exact) return exact;
+  const prefix = `${ms.office.toLowerCase()}.`;
+  if (ms.id.startsWith(prefix)) {
+    const stripped = ms.id.slice(prefix.length);
+    const rule = rulesByID.get(stripped);
+    if (rule) return rule;
+  }
+  return undefined;
+}
+
+function resolveOuterCutoffAnchor(
+  anchor: string,
+  office: string,
+  filings: SettledFilings,
+  input: DeadlinesInput,
+  milestoneDateByOfficeAndID: Map<string, string>,
+): string | undefined {
+  switch (anchor) {
+    case "grant":
+      return filings.grantDateFor(office);
+    case "publication":
+      return input.publicationDate;
+    case "filing":
+    case "officeFiling":
+      return filings.filing(office).filingDate;
+    case "pctFiling":
+      return filings.datesFor(office).date("pctFiling");
+    case "priority":
+      return filings.filing(office).priorityDate;
+    case "priorityOrFiling":
+      return filings.datesFor(office).date("priorityOrFiling");
+    case "effectiveFiling":
+      return filings.datesFor(office).date("effectiveFiling");
+    case "disclosure":
+      return input.disclosureDate;
+    default:
+      if (anchor.startsWith("event:")) {
+        return get(input.eventDates, anchor.slice("event:".length));
+      }
+      if (anchor.startsWith("rule:")) {
+        const targetID = anchor.slice("rule:".length);
+        return (
+          milestoneDateByOfficeAndID.get(`${office}|${targetID}`) ??
+          milestoneDateByOfficeAndID.get(`${office}|${office.toLowerCase()}.${targetID}`) ??
+          milestoneDateByOfficeAndID.get(`ALL|${targetID}`)
+        );
+      }
+      return undefined;
+  }
+}
+
+function formatTimingNoticeMessage(
+  group: DeadlineTimingNoticeGroup,
+  office: string,
+  cutoffDate: string,
+  assumedBeforeAnchor: string,
+  assumedBeforeDate: string,
+): string {
+  const anchorPhrase = (() => {
+    switch (assumedBeforeAnchor) {
+      case "grant":
+        return "grant";
+      case "publication":
+        return "publication";
+      case "filing":
+      case "officeFiling":
+        return "filing";
+      case "pctFiling":
+        return "PCT filing";
+      case "priority":
+        return "priority";
+      default:
+        return assumedBeforeAnchor;
+    }
+  })();
+  switch (group) {
+    case "exam_request":
+      return `${office}: Statutory examination request cutoff is ${cutoffDate}. Examination can be requested anytime up to that cutoff (often at filing); an expected ${anchorPhrase} on ${assumedBeforeDate} assumes examination is requested earlier.`;
+    case "priority_document":
+      return `${office}: Statutory priority document submission cutoff is ${cutoffDate}. Certified priority documents (or a DAS access code) can be submitted anytime up to that cutoff (often at filing); an expected ${anchorPhrase} on ${assumedBeforeDate} assumes submission earlier.`;
+    case "priority_claim":
+      return `${office}: Statutory priority claim cutoff is ${cutoffDate}. Priority claims can be filed or corrected anytime up to that cutoff (often at filing); an expected ${anchorPhrase} on ${assumedBeforeDate} assumes action earlier.`;
+    case "formalities":
+      return `${office}: Statutory formalities cutoff is ${cutoffDate}. This requirement can be completed anytime up to that cutoff; an expected ${anchorPhrase} on ${assumedBeforeDate} assumes completion earlier.`;
+  }
+}
+
+function detectTimingNoticesForDeadlines(
+  filings: SettledFilings,
+  input: DeadlinesInput,
+  milestones: ProjectMilestone[],
+): DeadlineTimingNotice[] {
+  const rulesByID = new Map<string, DeadlineRule>();
+  for (const rule of input.deadlineRules.rules) {
+    rulesByID.set(rule.id, rule);
+  }
+  const milestoneDateByOfficeAndID = new Map<string, string>();
   for (const ms of milestones) {
-    if (ms.office === "ALL" || !ms.id.toLowerCase().includes("examrequest")) continue;
-    if (checkedExamOffices.has(ms.office)) continue;
-    checkedExamOffices.add(ms.office);
-    const grant = filings.grantDateFor(ms.office);
-    if (grant !== undefined && ms.date > grant) {
-      add(
-        `${ms.office}: Statutory examination request deadline (${ms.date}) falls after the grant date (${grant}). Examination must be requested before grant — request examination earlier or adjust the expected grant date.`,
-      );
+    const key = `${ms.office}|${ms.id}`;
+    if (!milestoneDateByOfficeAndID.has(key)) {
+      milestoneDateByOfficeAndID.set(key, ms.date);
     }
   }
 
+  const out: DeadlineTimingNotice[] = [];
+  const seen = new Set<string>();
+  for (const ms of milestones) {
+    if (ms.office === "ALL") continue;
+    let spec: { anchor: string; group: DeadlineTimingNoticeGroup } | undefined;
+    const rule = matchingDeadlineRule(ms, rulesByID);
+    if (rule?.outerCutoffBefore !== undefined && rule.timingNoticeGroup !== undefined) {
+      spec = { anchor: rule.outerCutoffBefore, group: rule.timingNoticeGroup };
+    } else if (input.deadlineRules.rules.length === 0 && ms.id.toLowerCase().includes("examrequest")) {
+      spec = { anchor: "grant", group: "exam_request" };
+    }
+    if (!spec) continue;
+
+    const beforeDate = resolveOuterCutoffAnchor(
+      spec.anchor,
+      ms.office,
+      filings,
+      input,
+      milestoneDateByOfficeAndID,
+    );
+    if (beforeDate === undefined || !(ms.date > beforeDate)) continue;
+
+    const dedupKey = `${spec.group}|${ms.office}|${spec.anchor}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+
+    const message = formatTimingNoticeMessage(
+      spec.group,
+      ms.office,
+      ms.date,
+      spec.anchor,
+      beforeDate,
+    );
+    out.push({
+      group: spec.group,
+      office: ms.office,
+      ruleID: ms.id,
+      cutoffDate: ms.date,
+      assumedBeforeAnchor: spec.anchor,
+      assumedBeforeDate: beforeDate,
+      message,
+    });
+  }
+
+  out.sort((l, r) => {
+    const lo = TIMING_NOTICE_GROUP_ORDER[l.group];
+    const ro = TIMING_NOTICE_GROUP_ORDER[r.group];
+    if (lo !== ro) return lo - ro;
+    if (l.office !== r.office) return l.office < r.office ? -1 : 1;
+    if (l.cutoffDate !== r.cutoffDate) return l.cutoffDate < r.cutoffDate ? -1 : 1;
+    return l.ruleID < r.ruleID ? -1 : l.ruleID > r.ruleID ? 1 : 0;
+  });
   return out;
 }
 
@@ -1141,7 +1301,8 @@ export function computeProjectDeadlines(input: DeadlinesInput): ProjectDeadlines
     ...(epStrategy?.notes ?? []),
   ];
   const hNotices = holidayNotices(milestones.map((m) => m.calendarHorizon));
-  const anomalies = detectDateAnomaliesForDeadlines(filings, milestones);
+  const anomalies = detectDateAnomaliesForDeadlines(filings);
+  const timingNotices = detectTimingNoticesForDeadlines(filings, input, milestones);
   const report: ProjectDeadlinesReport = {
     asOf: input.asOf,
     milestones,
@@ -1164,5 +1325,6 @@ export function computeProjectDeadlines(input: DeadlinesInput): ProjectDeadlines
   };
   if (hNotices !== undefined) report.holidayNotices = hNotices;
   if (anomalies.length > 0) report.dateAnomalies = anomalies;
+  if (timingNotices.length > 0) report.timingNotices = timingNotices;
   return report;
 }

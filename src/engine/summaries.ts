@@ -8,6 +8,8 @@ import { lifecycleStageDisplayNames } from "./entity.ts";
 import type { FeesScenarioComparisonRow } from "./scenarios.ts";
 import { sha256Hex } from "./sha256.ts";
 import type {
+  DeadlineTimingNotice,
+  DeadlineTimingNoticeGroup,
   EPPostGrantForkSummary,
   EPRouteOptionEstimate,
   FeeFilingRoute,
@@ -167,6 +169,44 @@ export interface DeadlinesSnapshot {
   routeNotes: string[];
   holidayNotices: string[];
   dateAnomalies?: string[];
+  timingNotices?: DeadlineTimingNotice[];
+}
+
+export const TIMING_NOTICE_GROUP_HEADINGS: Record<DeadlineTimingNoticeGroup, string> = {
+  exam_request: "Examination request timing",
+  priority_document: "Priority document timing",
+  priority_claim: "Priority claim timing",
+  formalities: "Formalities timing",
+};
+
+const TIMING_NOTICE_GROUP_ORDER: Record<DeadlineTimingNoticeGroup, number> = {
+  exam_request: 0,
+  priority_document: 1,
+  priority_claim: 2,
+  formalities: 3,
+};
+
+export interface TimingNoticeSection {
+  group: DeadlineTimingNoticeGroup;
+  heading: string;
+  titledHeading: string;
+  items: DeadlineTimingNotice[];
+}
+
+export function groupTimingNotices(notices: readonly DeadlineTimingNotice[] | undefined): TimingNoticeSection[] {
+  if (!notices || notices.length === 0) return [];
+  const buckets = new Map<DeadlineTimingNoticeGroup, DeadlineTimingNotice[]>();
+  for (const notice of notices) {
+    const list = buckets.get(notice.group);
+    if (list) list.push(notice);
+    else buckets.set(notice.group, [notice]);
+  }
+  return [...buckets.entries()]
+    .sort((a, b) => TIMING_NOTICE_GROUP_ORDER[a[0]] - TIMING_NOTICE_GROUP_ORDER[b[0]])
+    .map(([group, items]) => {
+      const heading = TIMING_NOTICE_GROUP_HEADINGS[group] ?? group;
+      return { group, heading, titledHeading: `${heading} (${items.length})`, items };
+    });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -574,6 +614,7 @@ export function mapDeadlinesSnapshot(report: ProjectDeadlinesReport): DeadlinesS
     routeNotes: report.routeNotes,
     holidayNotices: report.holidayNotices ?? [],
     dateAnomalies: report.dateAnomalies ?? [],
+    timingNotices: report.timingNotices ?? [],
   };
 }
 
@@ -1095,6 +1136,9 @@ function buildStrategySections(
     if (riskBullets.length > 0) {
       sections.push({ heading: "Novelty & Priority Considerations", bullets: riskBullets });
     }
+    for (const group of groupTimingNotices(deadlines.timingNotices)) {
+      sections.push({ heading: group.heading, bullets: group.items.map((i) => i.message) });
+    }
   }
   return sections;
 }
@@ -1165,6 +1209,9 @@ function buildDeadlinesSections(deadlines: DeadlinesSnapshot | undefined): Summa
   ];
   if (alertBullets.length > 0) {
     sections.push({ heading: "Alerts & Notices", bullets: alertBullets });
+  }
+  for (const group of groupTimingNotices(deadlines.timingNotices)) {
+    sections.push({ heading: group.heading, bullets: group.items.map((i) => i.message) });
   }
   return sections;
 }
@@ -1306,6 +1353,9 @@ function buildExecutiveSections(
         heading: "Date-Order Warnings",
         bullets: deadlines.dateAnomalies!,
       });
+    }
+    for (const group of groupTimingNotices(deadlines.timingNotices)) {
+      sections.push({ heading: group.heading, bullets: group.items.map((i) => i.message) });
     }
     if (deadlines.graceAlerts.length > 0) {
       sections.push({

@@ -25,9 +25,6 @@
     "payload": {
       "asOf": "2026-12-10",
       "counselNotice": "All projected dates and remedies are informational summaries of published patent office practice manuals and must be confirmed with qualified patent counsel.",
-      "dateAnomalies": [
-        "CA: Statutory examination request deadline (2027-03-03) falls after the grant date (2026-06-06). Examination must be requested before grant — request examination earlier or adjust the expected grant date."
-      ],
       "disclaimer": "Projection only, not an invoice or legal advice. Confirm all dates and official fees against the relevant patent office schedule and with qualified patent counsel.",
       "epPostGrantFork": {
         "additionalClassicStates": [],
@@ -2722,6 +2719,17 @@
       "priorityRestorationAlerts": [],
       "routeNotes": [],
       "staleScheduleWarnings": [],
+      "timingNotices": [
+        {
+          "assumedBeforeAnchor": "grant",
+          "assumedBeforeDate": "2026-06-06",
+          "cutoffDate": "2027-03-03",
+          "group": "exam_request",
+          "message": "CA: Statutory examination request cutoff is 2027-03-03. Examination can be requested anytime up to that cutoff (often at filing); an expected grant on 2026-06-06 assumes examination is requested earlier.",
+          "office": "CA",
+          "ruleID": "ca.examRequest"
+        }
+      ],
       "unverifiedScheduleWarnings": [
         "EP fee schedule (asOf 2026-11-18, https://www.epo.org/en/legal/official-journal/2026/01/a2.html): Unverified; confirm against official schedule.",
         "EP renewal schedule (asOf 2026-11-18, https://www.epo.org/en/legal/official-journal/2026/01/a2.html): Unverified; confirm against official schedule.",

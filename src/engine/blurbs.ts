@@ -11,6 +11,7 @@ import {
   formatFeeMoney,
   formattedDisclosureGraceLines,
   formatUnpricedItemTag,
+  groupTimingNotices,
   mapDeadlinesSnapshot,
   mapPlanSnapshot,
   renderHTMLSections,
@@ -585,7 +586,7 @@ function buildUpcomingDeadlinesSection(
     if (m.feeMinor !== undefined && m.currency !== undefined) {
       text += ` (${formatFeeMoney(m.feeMinor, m.currency, m.minorUnitsPerMajor ?? 100)})`;
     }
-    if (includeCitation && m.citation.length > 0) text += ` — ${m.citation}`;
+    if (includeCitation && m.citation.length > 0) text += `; ${m.citation}`;
     return text;
   });
   return { heading: "Key Deadlines", bullets };
@@ -856,6 +857,11 @@ function buildScheduleDeadlines(
       const cap = length === "short" ? 2 : alertBullets.length;
       sections.push({ heading: "Key Alerts", bullets: alertBullets.slice(0, cap) });
     }
+    if (length !== "short") {
+      for (const group of groupTimingNotices(deadlines.timingNotices)) {
+        sections.push({ heading: group.heading, bullets: group.items.map((i) => i.message) });
+      }
+    }
   }
   if (includeCostTable && plan && plan.officeTotals.length > 0 && length !== "short") {
     sections.push(buildCostTableSection(plan, length === "detailed"));
@@ -911,7 +917,7 @@ export function buildEmailBlurb(params: BuildEmailBlurbParams): GeneratedBlurb {
   const filteredItems = filterOpenItems(openItems, !shareSafe, redactNoteText);
   const gates = plan !== undefined ? spendGateBreakdown(plan, plan.asOf) : undefined;
 
-  const baseSubject = `${BLURB_TEMPLATE_DISPLAY_NAMES[template]} — ${officeList} (${asOf})`;
+  const baseSubject = `${BLURB_TEMPLATE_DISPLAY_NAMES[template]}: ${officeList}, ${asOf}`;
   const subject = subjectPrefix && subjectPrefix.length > 0 ? `${subjectPrefix} ${baseSubject}` : baseSubject;
 
   let sections: SummarySection[];

@@ -455,6 +455,21 @@ export interface DeadlineHolidaysTable {
 export type DeadlineRuleCombine = "earlier_of" | "later_of";
 export type DeadlineDateSnap = "none" | "endOfMonth" | "startOfNextMonth";
 export type DeadlineRollDirection = "forward" | "backward" | "none";
+export type DeadlineTimingNoticeGroup =
+  | "exam_request"
+  | "priority_document"
+  | "priority_claim"
+  | "formalities";
+
+export interface DeadlineTimingNotice {
+  group: DeadlineTimingNoticeGroup;
+  office: string;
+  ruleID: string;
+  cutoffDate: string;
+  assumedBeforeAnchor: string;
+  assumedBeforeDate: string;
+  message: string;
+}
 
 export interface DeadlineRuleTerm {
   anchor: string;
@@ -497,6 +512,8 @@ export interface DeadlineRule {
   clarity: RuleClarity;
   ambiguityNote?: string;
   spanFromAnchor: boolean;
+  outerCutoffBefore?: string;
+  timingNoticeGroup?: DeadlineTimingNoticeGroup;
 }
 
 export interface DeadlineRulesTable {
@@ -752,6 +769,7 @@ export interface FeePlannerReport {
   disclaimer: string;
   holidayNotices?: string[];
   dateAnomalies?: string[];
+  timingNotices?: DeadlineTimingNotice[];
 }
 
 export interface ProjectMilestone {
@@ -856,6 +874,7 @@ export interface ProjectDeadlinesReport {
   disclaimer: string;
   holidayNotices?: string[];
   dateAnomalies?: string[];
+  timingNotices?: DeadlineTimingNotice[];
 }
 
 // ---------------------------------------------------------------------------------------------------------------

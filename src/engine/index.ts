@@ -66,7 +66,9 @@ export { sha256Hex, sha256BytesHex, encodeUTF8, utf8ByteLength, utf8ByteLengthOf
 export {
   SUMMARY_TOPICS,
   SUMMARY_TOPIC_DISPLAY_NAMES,
+  TIMING_NOTICE_GROUP_HEADINGS,
   SummaryBriefingBuilder,
+  groupTimingNotices,
   parseSummaryTopic,
   parseSummaryFormat,
   mapPlanSnapshot,
@@ -96,6 +98,7 @@ export type {
   GraceAlertItem,
   PriorityRestorationAlertItem,
   DeadlinesSnapshot,
+  TimingNoticeSection,
   SummaryTopic,
   SummaryFormat,
   SummaryOpenItem,
