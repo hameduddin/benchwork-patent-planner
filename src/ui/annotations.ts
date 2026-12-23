@@ -205,6 +205,7 @@ export function renderAnnotationsBar(
   s: State,
   shareSafe: boolean,
   feedback = "",
+  opts: { inline?: boolean } = {},
 ): string {
   const all = s.annotations ?? [];
   const privateCount = all.filter((a) => a.visibility === "private").length;
@@ -213,23 +214,12 @@ export function renderAnnotationsBar(
     all.length === 0
       ? "0 notes"
       : `${all.length} note${all.length === 1 ? "" : "s"} (${sharedCount} shared${privateCount > 0 ? `, ${privateCount} private` : ""})`;
-  const open = Boolean(s.open.notesBar) || Boolean(feedback);
-  return `<div class="pf-notes-bar-wrap" data-testid="annotations-bar-wrap">
-    <div class="pf-notes-bar-top">
-      <details class="pf-notes-bar" data-section="notesBar" data-testid="annotations-bar" aria-label="Review notes and plan sharing"${open ? " open" : ""}>
-        <summary class="pf-notes-bar-summary">
-          <span class="pf-row pf-wrap">
-            <span class="pf-tri" aria-hidden="true">▸</span>
-            <strong class="pf-small">Notes &amp; Sharing</strong>
-            <span class="pf-pill${all.length > 0 ? " pf-pill-accent" : ""}" data-testid="annotations-count-pill">${esc(countDetail)}</span>
-          </span>
-        </summary>
-        <div class="pf-row pf-between pf-wrap pf-gap pf-notes-bar-body">
+  const actionsBody = `<div class="pf-row pf-between pf-wrap pf-gap pf-notes-bar-body">
           <span class="pf-row pf-wrap">
             <button type="button" class="pf-btn" data-act="ann-open-all">Manage Notes</button>
-            <label class="pf-check pf-small" title="Leave out private notes from exports and share links">
+            <label class="pf-check pf-small" title="Leave out private notes and custom attorney/translation quotes from exports and share links">
               <input type="checkbox" data-act="ann-sharesafe-bar"${shareSafe ? " checked" : ""}/>
-              Leave out private notes
+              Leave out private notes &amp; custom quotes (Share-Safe)
             </label>
           </span>
           <span class="pf-row pf-wrap">
@@ -241,7 +231,55 @@ export function renderAnnotationsBar(
             </label>
           </span>
         </div>
-        ${feedback ? `<div class="pf-good pf-small" role="status">${esc(feedback)}</div>` : ""}
+        ${feedback ? `<div class="pf-good pf-small" role="status">${esc(feedback)}</div>` : ""}`;
+
+  if (opts.inline) {
+    const inlineNotesHtml =
+      all.length > 0
+        ? `<div class="pf-notes-inline-list">${all
+            .slice(0, 6)
+            .map((a) => {
+              const visLabel = a.visibility === "private" ? "Private" : "Shared";
+              const stLabel = ANNOTATION_STATUS_LABELS[a.status] ?? a.status;
+              return `<div class="pf-notes-inline-item pf-small">
+                <div class="pf-row pf-between pf-wrap">
+                  <span><strong>${esc(formatAnchorDisplay(a.anchor))}</strong> <span class="pf-pill${a.visibility === "private" ? " warn" : ""}">${visLabel}</span> <span class="pf-pill">${esc(stLabel)}</span></span>
+                  <button type="button" class="pf-linkbtn pf-small" data-act="ann-popover" data-anchor="${esc(a.anchor)}" data-label="${esc(formatAnchorDisplay(a.anchor))}">Open</button>
+                </div>
+                <p class="pf-notes-inline-body">${esc(a.body)}</p>
+              </div>`;
+            })
+            .join("")}${all.length > 6 ? `<p class="pf-muted pf-small">Showing 6 of ${all.length} notes. <button type="button" class="pf-linkbtn" data-act="ann-open-all">View all notes</button></p>` : ""}</div>`
+        : `<p class="pf-muted pf-small pf-notes-inline-empty">No plan notes yet. Attach a general note or click <strong>+ Note</strong> on any office or fee line.</p>`;
+
+    return `<div class="pf-notes-bar-wrap pf-notes-inline-wrap" data-testid="annotations-bar-wrap">
+      <div class="pf-notes-bar-top" data-testid="annotations-bar" aria-label="Review notes and plan sharing">
+        <div class="pf-row pf-wrap">
+          <strong class="pf-small">Plan Notes &amp; Sharing</strong>
+          <span class="pf-pill${all.length > 0 ? " pf-pill-accent" : ""}" data-testid="annotations-count-pill">${esc(countDetail)}</span>
+        </div>
+        <span class="pf-notes-bar-actions">
+          <button type="button" class="pf-btn on" data-act="ann-popover" data-anchor="general:plan" data-label="General Plan">+ Plan Note</button>
+          <button type="button" class="pf-btn" data-act="ann-share-url-bar">Copy share link</button>
+        </span>
+      </div>
+      ${actionsBody}
+      ${inlineNotesHtml}
+    </div>`;
+  }
+
+  const open = Boolean(s.open.notesBar) || Boolean(feedback);
+  return `<div class="pf-notes-bar-wrap" data-testid="annotations-bar-wrap">
+    <div class="pf-notes-bar-top">
+      <details class="pf-notes-bar" data-section="notesBar" data-testid="annotations-bar" aria-label="Review notes and plan sharing"${open ? " open" : ""}>
+        <summary class="pf-notes-bar-summary">
+          <span class="pf-row pf-wrap">
+            <span class="pf-tri" aria-hidden="true">▸</span>
+            <strong class="pf-small">Notes &amp; Sharing</strong>
+            <span class="pf-pill${all.length > 0 ? " pf-pill-accent" : ""}" data-testid="annotations-count-pill">${esc(countDetail)}</span>
+          </span>
+        </summary>
+        ${actionsBody}
       </details>
       <span class="pf-notes-bar-actions">
         <button type="button" class="pf-btn on" data-act="ann-popover" data-anchor="general:plan" data-label="General Plan">+ Plan Note</button>
@@ -259,17 +297,21 @@ function renderMergePreviewPanel(dlg: AnnotationsDialogState): string {
     .map((c) => {
       const current =
         pending.resolutions[c.id] ?? (c.kind === "deleteVsEdit" ? "keepLocal" : "keepBoth");
+      const conflictKindLabel =
+        c.kind === "deleteVsEdit" ? "Deleted vs. edited" : c.kind === "editConflict" ? "Both edited" : c.kind;
+      const localStatus = ANNOTATION_STATUS_LABELS[c.local.status] ?? c.local.status;
+      const incomingStatus = c.incoming ? (ANNOTATION_STATUS_LABELS[c.incoming.status] ?? c.incoming.status) : "";
       return `<div class="pf-panel pf-small" data-conflict-id="${esc(c.id)}">
         <div class="pf-row pf-between pf-wrap">
-          <strong>Conflict (${esc(c.kind)}): ${esc(formatAnchorDisplay(c.anchor))}</strong>
+          <strong>Conflict (${esc(conflictKindLabel)}): ${esc(formatAnchorDisplay(c.anchor))}</strong>
           <select class="pf-input pf-select-sm" data-act="ann-resolve" data-v="${esc(c.id)}" aria-label="Resolution for ${esc(c.id)}">
             <option value="keepLocal"${current === "keepLocal" ? " selected" : ""}>Keep Local</option>
             <option value="takeIncoming"${current === "takeIncoming" ? " selected" : ""}>Take Incoming</option>
             ${c.kind === "editConflict" ? `<option value="keepBoth"${current === "keepBoth" ? " selected" : ""}>Keep both</option>` : ""}
           </select>
         </div>
-        <div><strong>Local (rev ${c.local.revision}):</strong> [${esc(c.local.status)}] ${esc(c.local.body)}</div>
-        ${c.incoming ? `<div><strong>Incoming (rev ${c.incoming.revision}):</strong> [${esc(c.incoming.status)}] ${esc(c.incoming.body)}</div>` : `<div class="pf-warn">Incoming file requested deletion (baseRevision ${c.local.revision}).</div>`}
+        <div><strong>Local (rev ${c.local.revision}):</strong> [${esc(localStatus)}] ${esc(c.local.body)}</div>
+        ${c.incoming ? `<div><strong>Incoming (rev ${c.incoming.revision}):</strong> [${esc(incomingStatus)}] ${esc(c.incoming.body)}</div>` : `<div class="pf-warn">Incoming file requested deletion (baseRevision ${c.local.revision}).</div>`}
       </div>`;
     })
     .join("");
@@ -372,7 +414,7 @@ export function renderAnnotationsDialog(s: State, dlg: AnnotationsDialogState, t
     : `<div class="pf-row pf-between pf-wrap pf-gap">
         <label class="pf-check pf-small">
           <input type="checkbox" data-act="ann-sharesafe"${dlg.shareSafeExport ? " checked" : ""}/>
-          Leave out private notes${privateCount > 0 ? ` (${privateCount} private)` : ""}
+          Leave out private notes &amp; custom quotes${privateCount > 0 ? ` (${privateCount} private)` : ""}
         </label>
         <span class="pf-row pf-wrap">
           <button type="button" class="pf-btn on" data-act="ann-share-url">Copy share link</button>

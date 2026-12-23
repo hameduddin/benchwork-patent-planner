@@ -33,6 +33,7 @@ export interface RulesHost {
   update: (fn: (s: State) => void) => void;
   download: (name: string, type: string, text: string) => void;
   attorneyDefaults: () => Record<string, Record<string, unknown> & { currency: string }>;
+  openModal?: () => void;
 }
 
 let host: RulesHost;
@@ -108,7 +109,8 @@ export function openRulesEditor(office?: string) {
   ui.office = office ?? ui.office ?? nationalOffices(ctx.s).find((o) => host.base().feeSchedules[o]) ?? "US";
   ui.returnTo = "close";
   render();
-  if (!dialog.open) dialog.showModal();
+  if (host.openModal) host.openModal();
+  else if (!dialog.open) dialog.showModal();
 }
 
 export function openImporter(kind?: CSVKind) {
@@ -119,7 +121,8 @@ export function openImporter(kind?: CSVKind) {
   ui.importError = undefined;
   ui.returnTo = dialog.open && kind === undefined ? "editor" : "close";
   render(kind);
-  if (!dialog.open) dialog.showModal();
+  if (host.openModal) host.openModal();
+  else if (!dialog.open) dialog.showModal();
 }
 
 export function exportKind(kind: CSVKind) {

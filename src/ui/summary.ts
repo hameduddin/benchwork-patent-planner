@@ -27,7 +27,7 @@ import {
 } from "../engine/index.ts";
 import type { Ctx } from "./ctx.ts";
 import { prettyDate } from "./dates.ts";
-import { esc, escUi } from "./html.ts";
+import { cleanUiText, esc, escUi } from "./html.ts";
 import type { PlanReport } from "./types.ts";
 
 export interface SummaryDialogState {
@@ -67,18 +67,20 @@ export function defaultSummaryDialogState(): SummaryDialogState {
  * rendered text/HTML/emails so exported prose never leaks the existence of private notes.
  */
 export function sanitizeSummaryTextForUI(text: string): string {
-  return text
-    .replace(
-      /No scenarios evaluated\. Supply --bundle specs or default presets to compare\./g,
-      "No scenarios compared yet. Open Quick Compare in the Fee Planner to compare bundles.",
-    )
-    .replace(/\battorney-fees\.toml\b/gi, "bundled estimate")
-    .replace(/\b([A-Z]{2,3}):[a-zA-Z0-9._-]+:sheetCount\b/g, "$1: Sheet count")
-    .replace(/\b([A-Z]{2,3}):[a-zA-Z0-9._-]+:pageCount\b/g, "$1: Page count")
-    .replace(/<p>Share-Safe Mode omitted \d+ private item\(s\)\.<\/p>\n?/gi, "")
-    .replace(/^\s*Share-Safe Mode omitted \d+ private item\(s\)\.\s*\n?/gim, "")
-    .replace(/\s*\(\d+\s+private omitted\)/gi, "")
-    .replace(/\s*<span[^>]*>\d+\s+private note\(s\)\s+omitted<\/span>/gi, "");
+  return cleanUiText(
+    text
+      .replace(
+        /No scenarios evaluated\. Supply --bundle specs or default presets to compare\./g,
+        "No scenarios compared yet. Open Quick Compare in the Fee Planner to compare bundles.",
+      )
+      .replace(/\battorney-fees\.toml\b/gi, "bundled estimate")
+      .replace(/\b([A-Z]{2,3}):[a-zA-Z0-9._-]+:sheetCount\b/g, "$1: Sheet count")
+      .replace(/\b([A-Z]{2,3}):[a-zA-Z0-9._-]+:pageCount\b/g, "$1: Page count")
+      .replace(/<p>Share-Safe Mode omitted \d+ private item\(s\)\.<\/p>\n?/gi, "")
+      .replace(/^\s*Share-Safe Mode omitted \d+ private item\(s\)\.\s*\n?/gim, "")
+      .replace(/\s*\(\d+\s+private omitted\)/gi, "")
+      .replace(/\s*<span[^>]*>\d+\s+private note\(s\)\s+omitted<\/span>/gi, ""),
+  );
 }
 
 /**
@@ -370,7 +372,7 @@ export function renderSummaryDialog(
             ${SUMMARY_TOPICS.map((t) => `<option value="${esc(t)}"${t === dlg.topic ? " selected" : ""}>${esc(SUMMARY_TOPIC_DISPLAY_NAMES[t])}</option>`).join("")}
           </select>
         </label>
-        <label class="pf-check"><input type="checkbox" data-act="sum-sharesafe"${dlg.shareSafe ? " checked" : ""}/> Leave out private notes and include estimate notice</label>
+        <label class="pf-check"><input type="checkbox" data-act="sum-sharesafe"${dlg.shareSafe ? " checked" : ""}/> Leave out private notes &amp; custom quotes; include estimate notice</label>
       </div>`
     : `<div class="pf-row pf-wrap pf-gap">
         <label class="pf-field">Template
@@ -388,7 +390,7 @@ export function renderSummaryDialog(
         </label>
       </div>
       <div class="pf-row pf-wrap pf-gap pf-small">
-        <label class="pf-check"><input type="checkbox" data-act="sum-sharesafe"${dlg.shareSafe ? " checked" : ""}/> Leave out private notes</label>
+        <label class="pf-check"><input type="checkbox" data-act="sum-sharesafe"${dlg.shareSafe ? " checked" : ""}/> Leave out private notes &amp; custom quotes</label>
         <label class="pf-check"><input type="checkbox" data-act="blurb-cost"${dlg.includeCostTable ? " checked" : ""}/> Cost table</label>
         <label class="pf-check"><input type="checkbox" data-act="blurb-deadlines"${dlg.includeDeadlines ? " checked" : ""}/> Key deadlines</label>
         <label class="pf-check"><input type="checkbox" data-act="blurb-openitems"${dlg.includeOpenItems ? " checked" : ""}/> Open items</label>
@@ -446,8 +448,9 @@ export function renderSummaryDialog(
       </span>
     </div>
     <div class="pf-summary-exports" role="group" aria-label="Export plan formats">
-      <div class="pf-summary-exports-head">Export &amp; Save Files</div>
+      <div class="pf-summary-exports-head">Share &amp; Export Files</div>
       <div class="pf-row pf-wrap">
+        <button type="button" class="pf-btn" data-act="sum-copy-link">Copy share link (#plan=)</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="csv">CSV</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="md">Markdown</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="packet">Review Packet (.html)</button>

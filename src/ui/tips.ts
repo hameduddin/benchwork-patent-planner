@@ -3,7 +3,7 @@
 // action-based auto-dismissal across Fee Planner, Project Deadlines, World Map, and Notes.
 
 import type { Ctx } from "./ctx.ts";
-import { activeOffices, nationalOffices, pctActive, type State } from "./state.ts";
+import { CLOSED_PCT, NON_PCT, activeOffices, nationalOffices, pctActive, type State } from "./state.ts";
 
 export const TIPS_STORAGE_KEY = "bw_pp_dismissed_tips_v1";
 
@@ -18,7 +18,7 @@ export type TipId =
   | "notes-annotation"
   | "summary-email";
 
-export type TipCaret = "caret-down" | "caret-down-center" | "caret-up" | "caret-up-right";
+export type TipCaret = "caret-down" | "caret-down-center" | "caret-up" | "caret-up-right" | "caret-none";
 
 export interface QuickTipDef {
   id: TipId;
@@ -67,7 +67,7 @@ export const QUICK_TIPS: readonly QuickTipDef[] = [
     num: "03",
     title: "Click-to-Filter Spend Gates",
     copyHtml:
-      "Click any timing stage below to filter the fee breakdown to just those items. Click again to clear.",
+      "Click any timing stage below to highlight and filter the fee breakdown to just those items. Click again to clear.",
     caret: "caret-down",
   },
   {
@@ -81,9 +81,9 @@ export const QUICK_TIPS: readonly QuickTipDef[] = [
   {
     id: "line-actions",
     num: "05",
-    title: "Hidden Per-Line Rules, Paid & Notes",
+    title: "Per-Line Rules, Paid Status & Notes",
     copyHtml:
-      "Hover or select any fee line to inspect the official <strong>? Rule</strong> citation, mark it <strong>Already paid</strong>, or attach a <strong>+ Note</strong>.",
+      "Use the actions on any fee line to inspect the official <strong>Rule</strong> citation, mark it <strong>Paid</strong>, or attach a <strong>+ Note</strong>.",
     caret: "caret-down",
   },
   {
@@ -100,7 +100,7 @@ export const QUICK_TIPS: readonly QuickTipDef[] = [
     title: "Keyboard Control with Settings Off",
     copyHtml:
       "Press <kbd>&#8984;K</kbd> (or <kbd>Ctrl+K</kbd>) anytime to add offices, switch routes, or change settings while the sidebar is hidden.",
-    caret: "caret-up",
+    caret: "caret-none",
   },
   {
     id: "notes-annotation",
@@ -113,9 +113,9 @@ export const QUICK_TIPS: readonly QuickTipDef[] = [
   {
     id: "summary-email",
     num: "09",
-    title: "Client-Ready Summary, Email & Calendar",
+    title: "Share-Ready Summary, Email & Calendar",
     copyHtml:
-      "Ready to share? <strong>Summary &amp; email</strong> builds an executive email brief, printable breakdown, share-safe URL, and <strong>.ics</strong> deadline calendar.",
+      "Ready to share? <strong>Summary &amp; email</strong> builds an executive summary, email draft, share link, and <strong>.ics</strong> deadline calendar.",
     caret: "caret-up-right",
   },
 ] as const;
@@ -284,7 +284,11 @@ export function resolveActiveTip(ctx: Ctx): TipId | null {
   const feeLens =
     rawLens === "years" || rawLens === "compare" || rawLens === "notes" ? rawLens : "offices";
   const hasActiveOffices = activeOffices(s).length > 0;
-  const hasNatOffices = nationalOffices(s).length > 0;
+  const closedPct = ctx.cat?.presets?.closedDirectPCTOffices ?? CLOSED_PCT;
+  const nonPct = ctx.cat?.presets?.nonPCTOffices ?? NON_PCT;
+  const hasUnlockedNatOffices = nationalOffices(s).some(
+    (o) => !closedPct.includes(o) && !nonPct.includes(o),
+  );
   const mapKey = s.mode === "deadlines" ? "map:timeline" : "map:fees";
   const mapOpen = Boolean(s.open[mapKey]);
 
@@ -369,8 +373,8 @@ export function resolveActiveTip(ctx: Ctx): TipId | null {
 
   // 2. Ambient Fee Planner queue (route-toggle -> spend-gates -> summary-email)
 
-  // 01: Hybrid Routes (PCT active and sidebar visible)
-  if (inFees && pctActive(s) && layout !== "off" && hasNatOffices && !isDismissed("route-toggle")) {
+  // 01: Hybrid Routes (PCT active, sidebar visible, and at least one toggleable national office)
+  if (inFees && pctActive(s) && layout !== "off" && hasUnlockedNatOffices && !isDismissed("route-toggle")) {
     return "route-toggle";
   }
 

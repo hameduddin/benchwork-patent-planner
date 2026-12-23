@@ -151,7 +151,7 @@ function renderReactiveGuardrail(ctx: Ctx): string {
   if (!s.translation && transOffices.length > 0) {
     const verb = transOffices.length === 1 ? "requires" : "require";
     blocks.push(`<div class="pf-guardrail" data-testid="translation-guardrail" role="note">
-      <span><strong>Translation guardrail:</strong> ${esc(transOffices.join(", "))} ${verb} local-language translation, currently excluded from your total.</span>
+      <span><strong>Translation excluded:</strong> ${esc(transOffices.join(", "))} ${verb} local-language translation, currently left out of your total.</span>
       <button type="button" class="pf-btn" data-act="enable-translation">+ Enable Translation Estimates</button>
     </div>`);
   }
@@ -181,7 +181,7 @@ function renderReactiveGuardrail(ctx: Ctx): string {
     const gp = ctx.guardrailPreview;
     blocks.push(`<div class="pf-guardrail-preview" data-testid="guardrail-preview" role="status">
       <span class="pf-row pf-wrap">
-        <strong>Supervisory preview:</strong>
+        <strong>Preview:</strong>
         <span>${esc(gp.title)}</span>
         <span class="pf-guardrail-delta${gp.isCostUp ? " cost-up" : ""}">${esc(gp.deltaText)}</span>
         <span class="pf-muted pf-small">${esc(gp.detail)}</span>
@@ -420,12 +420,15 @@ function banner(ctx: Ctx): string {
   const maxYear = s.years.length ? Math.max(...s.years) : 0;
   const horizonOptions = [5, 10, 15, 20];
   const sortedYears = [...s.years].sort((a, b) => a - b);
+  const maintenanceOn = s.stages.includes("maintenance");
   const isContiguousPreset =
+    maintenanceOn &&
     horizonOptions.includes(maxYear) &&
     sortedYears.length === maxYear &&
     sortedYears.every((y, i) => y === i + 1);
-  const horizonLabel =
-    sortedYears.length === 0
+  const horizonLabel = !maintenanceOn
+    ? "Renewals off"
+    : sortedYears.length === 0
       ? "No renewals"
       : isContiguousPreset
         ? `${maxYear} yr horizon`
@@ -633,7 +636,7 @@ function renderQuickCompareSlot(ctx: Ctx): string {
     }
     return `<div class="pf-insight-bar" data-testid="npe-compare-slot">
       ${summaryHtml}
-      ${lensIsCompare ? `<span class="pf-muted pf-small nowrap">Showing full comparison below</span>` : `<button type="button" class="pf-linkbtn nowrap" data-act="npe-open" data-v="route">Compare routes &amp; NPE tiers &#9662;</button>`}
+      ${lensIsCompare ? "" : `<button type="button" class="pf-linkbtn nowrap" data-act="npe-open" data-v="route">Compare routes &amp; NPE tiers &#9662;</button>`}
     </div>`;
   }
 
@@ -858,7 +861,7 @@ function officeCardsContent(ctx: Ctx): string {
           <span class="pf-office-amt">${esc(primaryDisplay)}${converted}</span>
         </summary>
         <div class="pf-office-meta pf-row pf-wrap">${entityMenu}${translationBadge(ctx, office)}${officeNoteBtn}${editBtn}${ctx.custom?.includes(office) ? `<button type="button" class="pf-linkbtn" data-act="rules-open" data-v="${esc(office)}">Review custom rules…</button>` : ""}${derived.includes(office) ? "" : `<button type="button" class="pf-linkbtn" data-act="toggle-mute" data-v="${esc(office)}">Exclude office</button>`}</div>
-        ${t.unpricedItems.length ? `<div class="pf-callout warn pf-small">Unpriced: ${esc(t.unpricedItems.join(", "))}</div>` : ""}
+        ${t.unpricedItems.length ? `<div class="pf-callout warn pf-small">Unpriced: ${esc([...new Set(t.unpricedItems.map(formatUnpricedItemTag))].join("; "))}</div>` : ""}
         ${(() => {
           if (open && lines.length && lineActionsTipHtml && !placedLineActionsTip) {
             placedLineActionsTip = true;
@@ -907,9 +910,8 @@ function renderLensWorkspace(ctx: Ctx): string {
       ${hasEP ? `<div class="pf-strong pf-small pf-gap">EPO Post-Grant Path Comparison</div>${renderEPCompareTable(ctx)}` : ""}
     </div>`;
   } else if (lens === "notes") {
-    const forcedOpenState: State = { ...s, open: { ...s.open, notesBar: true } };
     const notesLensTip = !ctx.tips?.notesModalOpen ? renderQuickTipIfActive(ctx, "notes-annotation") : "";
-    body = `${notesLensTip ? `<div class="pf-qt-slot-notes">${notesLensTip}</div>` : ""}<div data-demo="share-bar">${renderAnnotationsBar(forcedOpenState, ctx.shareSafeExport ?? true, ctx.notesBarFeedback)}</div>`;
+    body = `${notesLensTip ? `<div class="pf-qt-slot-notes">${notesLensTip}</div>` : ""}<div data-demo="share-bar">${renderAnnotationsBar(s, ctx.shareSafeExport ?? true, ctx.notesBarFeedback, { inline: true })}</div>`;
   } else {
     body = officeCardsContent(ctx);
   }

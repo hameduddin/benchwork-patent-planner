@@ -9,6 +9,7 @@
   --border: #d5d1c7;
   --input-border: #768083;
   --accent: #0f6b6e;
+  --accent-hover: #0b5255;
   --accent-soft: #e6f2f2;
   --warn-text: #9a3412;
   --error-text: #b91c1c;
@@ -38,6 +39,7 @@
   --border: #334045;
   --input-border: #687b82;
   --accent: #4ecdc4;
+  --accent-hover: #3db8af;
   --accent-soft: #163335;
   --warn-text: #fbbf24;
   --error-text: #fca5a5;

@@ -7,6 +7,7 @@
 // Role-neutral vocabulary only; zero floats in monetary output.
 
 import {
+  ANNOTATION_STATUS_LABELS,
   TIMELINE_CONSTANTS,
   TimelineLayoutEngine,
   TimelinePalette,
@@ -27,6 +28,7 @@ import {
   type TimelineDragSnap,
   type TimelineLayoutMilestone,
   type TimelineLayoutSnapshot,
+  type TimelineRGB,
   type TimelineScrubDetachment,
   type WhatIfDiff,
 } from "../engine/index.ts";
@@ -280,6 +282,30 @@ export function formatCostDeltaLabel(whatIf: TimelineWhatIfState): { text: strin
   return undefined;
 }
 
+const DATE_KEY_TITLES: Record<ProjectDateKey, string> = {
+  filing: "Filing date",
+  pctFiling: "PCT filing date",
+  priority: "Priority date",
+  grant: "Grant date",
+  disclosure: "Disclosure date",
+};
+
+/** Darkens a track RGB color just enough to guarantee WCAG AA (>= 5.0:1) contrast with white text on span bars. */
+function accessibleBarFill(rgb: TimelineRGB): string {
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const lum = (r: number, g: number, b: number) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const MAX_LUM = 0.155; // >= 5.1:1 contrast against #ffffff
+  if (lum(rgb.r, rgb.g, rgb.b) <= MAX_LUM) return timelineRGBToCSS(rgb);
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) * 0.5;
+    if (lum(rgb.r * mid, rgb.g * mid, rgb.b * mid) > MAX_LUM) hi = mid;
+    else lo = mid;
+  }
+  return timelineRGBToCSS({ r: rgb.r * lo, g: rgb.g * lo, b: rgb.b * lo });
+}
+
 export function renderWhatIfBanner(whatIf: TimelineWhatIfState | undefined): string {
   if (!whatIf) return "";
   const active =
@@ -303,7 +329,7 @@ export function renderWhatIfBanner(whatIf: TimelineWhatIfState | undefined): str
   const relinkSpec = det?.suggestedRelinkSpec ?? det?.previousSpec;
   const relinkBtn =
     det && relinkSpec
-      ? `<button type="button" class="pf-btn" data-act="whatif-relink" data-v="${esc(det.key)}">Re-link ${esc(det.key)} (${esc(dateSpecLinkSummary(relinkSpec))})</button>`
+      ? `<button type="button" class="pf-btn" data-act="whatif-relink" data-v="${esc(det.key)}">Re-link ${esc(DATE_KEY_TITLES[det.key] ?? det.key)} (${esc(dateSpecLinkSummary(relinkSpec))})</button>`
       : "";
 
   const cliffList =
@@ -566,7 +592,12 @@ export function buildTimelineRenderParts(
       if (lane === cliffLaneRightEdges.length) cliffLaneRightEdges.push(pillX + pillW);
       else cliffLaneRightEdges[lane] = pillX + pillW;
       const pillY = cliffBandTopY + 3 + lane * CLIFF_ROW_H;
-      const fill = c.severity === "critical" ? "#dc2626" : c.severity === "warning" ? "#d97706" : "#2563eb";
+      const fill =
+        c.severity === "critical"
+          ? "var(--intent-cliff-bg-hover)"
+          : c.severity === "warning"
+            ? "var(--intent-surcharge-border)"
+            : "var(--intent-ext-8)";
       placedCliffs.push({ cliff: c, cx, pillX, pillW, pillY, fill });
     }
   }
@@ -706,12 +737,13 @@ export function buildTimelineRenderParts(
       if (item.spanWidth !== undefined && item.endX !== undefined) {
         const labelX = item.labelInsideBar ? item.x + 6 : item.endX + 6;
         const badgeX = item.endX + (item.labelInsideBar ? 6 : 6 + (item.barLabel ?? item.shortTitle).length * 6.4 + 8);
+        const barFill = item.labelInsideBar ? accessibleBarFill(tl.track.rgb) : color;
         svgParts.push(
           `<g class="pf-tl-item${isCustom ? " draggable" : ""}${isDraggingMarker ? " dragging" : ""}${pinned ? " pinned" : ""}" data-act="tl-pin" data-v="${pinned ? "" : esc(item.id)}" data-item-id="${esc(item.id)}"${dragAttr}${a11yAttr}>
             ${isCustom ? `<rect x="${(item.x - 4).toFixed(1)}" y="${(y - 12).toFixed(1)}" width="${(item.spanWidth + 16).toFixed(1)}" height="24" fill="transparent"/>` : ""}
-            <rect x="${item.x.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="${item.spanWidth.toFixed(1)}" height="14" rx="4" fill="${color}" opacity="0.88"/>
+            <rect x="${item.x.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="${item.spanWidth.toFixed(1)}" height="14" rx="4" fill="${barFill}" opacity="${item.labelInsideBar ? "1" : "0.88"}"/>
             <text x="${labelX.toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text${item.labelInsideBar ? " inside" : ""}">${escUi(item.barLabel ?? item.shortTitle)}</text>
-            ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${badgeX.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="#0f766e"/><text x="${(badgeX + 9).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
+            ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${badgeX.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="var(--accent)"/><text x="${(badgeX + 9).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="var(--bg)" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
             <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${escUi(item.milestone.title)}${isCustom ? ". Drag horizontally or use Left/Right arrows to move" : ""}</title>
           </g>`,
         );
@@ -722,9 +754,9 @@ export function buildTimelineRenderParts(
         svgParts.push(
           `<g class="pf-tl-item${isCustom ? " draggable" : ""}${isDraggingMarker ? " dragging" : ""}${pinned ? " pinned" : ""}" data-act="tl-pin" data-v="${pinned ? "" : esc(item.id)}" data-item-id="${esc(item.id)}"${dragAttr}${a11yAttr}>
             <rect x="${(item.x - 10).toFixed(1)}" y="${(y - 12).toFixed(1)}" width="${hitW.toFixed(1)}" height="24" fill="transparent"/>
-            <circle cx="${item.x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCustom ? 6 : 5}" fill="${color}" stroke="#fff" stroke-width="1.3"/>
+            <circle cx="${item.x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCustom ? 6 : 5}" fill="${color}" stroke="var(--surface)" stroke-width="1.5"/>
             <text x="${(item.x + 10).toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text">${escUi(labelText)}</text>
-            ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${badgeX.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="#0f766e"/><text x="${(badgeX + 9).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
+            ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${badgeX.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="var(--accent)"/><text x="${(badgeX + 9).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="var(--bg)" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
             <title>${esc(item.milestone.date)} · ${esc(officeText(item.milestone.office))} · ${escUi(item.milestone.title)}${isCustom ? ". Drag horizontally or use Left/Right arrows to move" : ""}</title>
           </g>`,
         );
@@ -764,9 +796,9 @@ export function buildTimelineRenderParts(
       const y = guide.y;
       svgParts.push(
         `<g class="pf-tl-ghost" data-ghost-key="${esc(guide.key)}">
-          <line x1="${bx.toFixed(1)}" y1="${dlY}" x2="${bx.toFixed(1)}" y2="${H}" stroke="#6366f1" stroke-dasharray="3 3" opacity="0.35"/>
-          <circle cx="${bx.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="none" stroke="#6366f1" stroke-dasharray="2 2" stroke-width="1.6"/>
-          <line x1="${bx.toFixed(1)}" y1="${y.toFixed(1)}" x2="${guide.x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#6366f1" stroke-dasharray="3 2" stroke-width="1.5" opacity="0.7"/>
+          <line x1="${bx.toFixed(1)}" y1="${dlY}" x2="${bx.toFixed(1)}" y2="${H}" stroke="var(--intent-advisory)" stroke-dasharray="3 3" opacity="0.4"/>
+          <circle cx="${bx.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="none" stroke="var(--intent-advisory)" stroke-dasharray="2 2" stroke-width="1.6"/>
+          <line x1="${bx.toFixed(1)}" y1="${y.toFixed(1)}" x2="${guide.x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--intent-advisory)" stroke-dasharray="3 2" stroke-width="1.5" opacity="0.75"/>
           <title>Baseline ${esc(guide.shortTitle)}: ${esc(bDay)}</title>
         </g>`,
       );
@@ -797,8 +829,8 @@ export function buildTimelineRenderParts(
     const tipY = Math.max(2, y - 34);
     const tooltipSvg = isDragging
       ? `<g class="pf-tl-drag-tooltip" data-testid="drag-tooltip">
-          <rect x="${tipX.toFixed(1)}" y="${tipY.toFixed(1)}" width="146" height="20" rx="5" fill="#1e1b4b" opacity="0.94"/>
-          <text x="${(tipX + 73).toFixed(1)}" y="${(tipY + 13.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="600">${esc(`${activeDay}${deltaLabel}`)}</text>
+          <rect x="${tipX.toFixed(1)}" y="${tipY.toFixed(1)}" width="146" height="20" rx="5" fill="var(--intent-ink)" opacity="0.96"/>
+          <text x="${(tipX + 73).toFixed(1)}" y="${(tipY + 13.5).toFixed(1)}" text-anchor="middle" fill="var(--intent-ink-fg)" font-size="10.5" font-weight="600">${esc(`${activeDay}${deltaLabel}`)}</text>
         </g>`
       : "";
 
@@ -811,10 +843,10 @@ export function buildTimelineRenderParts(
         <line x1="${guide.x.toFixed(1)}" y1="${dlY}" x2="${guide.x.toFixed(1)}" y2="${isDragging ? H : y}" stroke="${starColor}" stroke-width="${isDragging ? "1.8" : "1.2"}" ${isDragging ? 'stroke-dasharray="4 2"' : ""} opacity="${isDragging ? "0.75" : "0.45"}"/>
         <rect x="${(pillX - 4).toFixed(1)}" y="${(y - 13).toFixed(1)}" width="${(pillWidth + 8).toFixed(1)}" height="26" rx="12" fill="transparent" class="pf-tl-hit-target"/>
         <rect x="${pillX.toFixed(1)}" y="${(y - 10).toFixed(1)}" width="${pillWidth.toFixed(1)}" height="20" rx="10" class="pf-tl-handle-pill"/>
-        <circle cx="${guide.x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isDragging ? 7.5 : 6.5}" fill="${starColor}" stroke="#fff" stroke-width="1.5"/>
+        <circle cx="${guide.x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isDragging ? 7.5 : 6.5}" fill="${starColor}" stroke="var(--surface)" stroke-width="1.5"/>
         <text x="${guide.x.toFixed(1)}" y="${(y + 3.2).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700" aria-hidden="true">★</text>
         <text x="${(guide.x + 12).toFixed(1)}" y="${(y + 3.8).toFixed(1)}" class="pf-tl-star-label">${esc(key ? `⋮ ${pillText}` : pillText)}</text>
-        ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${(pillX + pillWidth + 3).toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="#0f766e"/><text x="${(pillX + pillWidth + 12).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
+        ${noteInfo.total > 0 ? `<g class="pf-tl-note-dot"><rect x="${(pillX + pillWidth + 3).toFixed(1)}" y="${(y - 7).toFixed(1)}" width="18" height="14" rx="7" fill="var(--accent)"/><text x="${(pillX + pillWidth + 12).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" fill="var(--bg)" font-size="9" font-weight="700">${noteInfo.total}</text></g>` : ""}
         ${tooltipSvg}
         <title>${esc(guide.milestone.title)} (${esc(activeDay)})${key ? ". Drag horizontally to run What-If, or click to inspect and annotate" : ""}</title>
       </g>`,
@@ -828,7 +860,7 @@ export function buildTimelineRenderParts(
         const badge = renderNoteBadge(s.annotations, pinAnchor, `${officeText(pinnedItem.office)} · ${pinnedItem.title}`);
         const noteList = (s.annotations ?? []).filter((a) => a.anchor === pinAnchor);
         const previewNotes = noteList.length
-          ? `<div class="pf-small pf-gap">${noteList.slice(0, 2).map((n) => `<div><span class="pf-pill${n.visibility === "private" ? " warn" : ""}">${esc(n.status)}</span> ${esc(n.body)}</div>`).join("")}</div>`
+          ? `<div class="pf-small pf-gap">${noteList.slice(0, 2).map((n) => `<div><span class="pf-pill${n.visibility === "private" ? " warn" : ""}">${esc(ANNOTATION_STATUS_LABELS[n.status] ?? n.status)}</span> ${esc(n.body)}</div>`).join("")}</div>`
           : "";
         return `<div class="pf-panel pf-small" data-testid="timeline-inspector"><div class="pf-row pf-between pf-wrap"><strong>${escUi(pinnedItem.title)}</strong><span class="pf-row">${badge}<button type="button" class="pf-linkbtn" data-act="tl-pin" data-v="">Close</button></span></div>
           <div>${esc(prettyDate(pinnedItem.date))}${pinnedItem.end ? ` to ${esc(prettyDate(pinnedItem.end))}` : ""} · ${esc(relativeLabel(pinnedItem.date, ctx.asOf))} · ${esc(pinnedItem.office === "USER" || pinnedItem.office === "NOTE" ? officeText(pinnedItem.office) : officeName(ctx.cat, pinnedItem.office))}</div>

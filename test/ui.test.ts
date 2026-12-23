@@ -884,7 +884,7 @@ test("Contextual Quick Tips: strict 1-at-a-time lock across all 9 triggers, care
   ctx.tips.settingsOffTriggered = true;
   assert.equal(resolveActiveTip(ctx), "cmdk-palette");
   const card07 = renderQuickTipIfActive(ctx, "cmdk-palette");
-  assert.match(card07, /class="pf-qt caret-up" role="status" data-tip-id="cmdk-palette"/);
+  assert.match(card07, /class="pf-qt caret-none" role="status" data-tip-id="cmdk-palette"/);
   assert.equal(countRenderedTips(renderSidebar(ctx) + renderFees(ctx) + card07), 1);
   assert.equal(dismissTip(ctx, "cmdk-palette", mem), true);
   s.open.settingsLayout = "sidebar";

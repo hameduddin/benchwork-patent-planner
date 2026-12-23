@@ -101,16 +101,54 @@ const DATE_KEY_LABEL: Record<IntentDateKey, string> = {
   grant: "grant date",
 };
 
-function parseOfficeTokens(raw: string, knownOffices: ReadonlySet<string>): string[] {
-  const parts = raw
+const AMBIGUOUS_LOWERCASE_STOPWORDS = new Set([
+  "in",
+  "it",
+  "my",
+  "no",
+  "at",
+  "be",
+  "id",
+  "do",
+  "is",
+  "by",
+  "or",
+  "so",
+  "am",
+  "an",
+  "as",
+  "go",
+  "he",
+  "me",
+  "we",
+]);
+
+function parseOfficeTokens(
+  raw: string,
+  knownOffices: ReadonlySet<string>,
+  explicitSignPrefix: boolean,
+): string[] {
+  const rawParts = raw
     .split(/[\s,;+/]+/)
-    .map((tok) => tok.trim().toUpperCase())
+    .map((tok) => tok.trim())
     .filter(Boolean);
+  if (rawParts.length === 0) return [];
   const out: string[] = [];
-  for (const code of parts) {
-    if (knownOffices.has(code) && !out.includes(code)) {
-      out.push(code);
+  for (const rawTok of rawParts) {
+    const code = rawTok.toUpperCase();
+    // Fail closed if ANY token is not a valid known office code (prevents prose like "add note in plan" from matching IN).
+    if (!knownOffices.has(code)) return [];
+    // Guard single ambiguous lowercase 2-letter English stopwords (e.g. "drop it", "add in", "remove my")
+    // unless explicitly prefixed with +/- or typed in uppercase.
+    if (
+      rawParts.length === 1 &&
+      !explicitSignPrefix &&
+      rawTok === rawTok.toLowerCase() &&
+      AMBIGUOUS_LOWERCASE_STOPWORDS.has(rawTok)
+    ) {
+      return [];
     }
+    if (!out.includes(code)) out.push(code);
   }
   return out;
 }
@@ -130,17 +168,18 @@ export function parseIntentQuery(
   const currencySet = new Set(targetCurrencies.map((c) => c.toUpperCase()));
 
   // 1. Add offices: "add DE JP KR", "+DE +JP", "include AU SG"
-  const addMatch = /^(?:add|include|\+)\s*([a-z0-9,\s+/]+)$/i.exec(trimmed);
+  const addMatch = /^(add|include|\+)\s*([a-z0-9,\s+/]+)$/i.exec(trimmed);
   if (addMatch) {
-    const rest = addMatch[1]!.trim();
+    const verb = addMatch[1]!;
+    const rest = addMatch[2]!.trim();
     const restLower = rest.toLowerCase();
-    if (/^(?:attorney|lawyer|agent)\b/.test(restLower)) {
+    if (/^(?:attorney|counsel|lawyer|agent)\b/.test(restLower)) {
       return {
         kind: "toggleEstimate",
         target: "attorney",
         enable: true,
         label: "Enable attorney fee estimates",
-        detail: "Include bundled local counsel estimates in totals",
+        detail: "Include bundled attorney fee estimates in totals",
       };
     }
     if (/^translat/.test(restLower)) {
@@ -152,7 +191,7 @@ export function parseIntentQuery(
         detail: "Include local-language translation estimates in totals",
       };
     }
-    const offices = parseOfficeTokens(rest, knownOffices);
+    const offices = parseOfficeTokens(rest, knownOffices, verb === "+");
     if (offices.length > 0) {
       return {
         kind: "addOffices",
@@ -164,11 +203,12 @@ export function parseIntentQuery(
   }
 
   // 2. Remove offices: "remove EP", "drop CN JP", "-DE"
-  const removeMatch = /^(?:remove|drop|exclude|delete|-)\s*([a-z0-9,\s-]+)$/i.exec(trimmed);
+  const removeMatch = /^(remove|drop|exclude|delete|-)\s*([a-z0-9,\s-]+)$/i.exec(trimmed);
   if (removeMatch) {
-    const rest = removeMatch[1]!.trim();
+    const verb = removeMatch[1]!;
+    const rest = removeMatch[2]!.trim();
     const restLower = rest.toLowerCase();
-    if (/^(?:attorney|lawyer|agent)\b/.test(restLower)) {
+    if (/^(?:attorney|counsel|lawyer|agent)\b/.test(restLower)) {
       return {
         kind: "toggleEstimate",
         target: "attorney",
@@ -186,7 +226,7 @@ export function parseIntentQuery(
         detail: "Exclude translation estimates from totals",
       };
     }
-    const offices = parseOfficeTokens(rest.replace(/-/g, " "), knownOffices);
+    const offices = parseOfficeTokens(rest.replace(/-/g, " "), knownOffices, verb === "-");
     if (offices.length > 0) {
       return {
         kind: "removeOffices",
@@ -207,7 +247,10 @@ export function parseIntentQuery(
     const dateKey = shiftMatch[1]!.toLowerCase() as IntentDateKey;
     const rawNum = Number.parseInt(shiftMatch[2]!, 10);
     const unit = UNIT_MAP[shiftMatch[3]!.toLowerCase()];
-    if (Number.isInteger(rawNum) && rawNum !== 0 && Math.abs(rawNum) <= 240 && unit) {
+    const directionalBadSign =
+      ((verb === "delay" || verb === "push") && rawNum < 0) ||
+      ((verb === "advance" || verb === "earlier") && rawNum < 0);
+    if (!directionalBadSign && Number.isInteger(rawNum) && rawNum !== 0 && Math.abs(rawNum) <= 240 && unit) {
       const signed = verb === "advance" || verb === "earlier" ? -Math.abs(rawNum) : rawNum;
       const absVal = Math.abs(signed);
       const unitWord = absVal === 1 ? UNIT_LABEL[unit][0] : UNIT_LABEL[unit][1];
@@ -351,16 +394,16 @@ export function parseIntentQuery(
       detail: "Exclude translation estimates from totals",
     };
   }
-  if (/^(?:enable|show|turn\s+on)\s+(?:attorney|counsel)/.test(lower)) {
+  if (/^(?:enable|show|turn\s+on)\s+(?:attorney|counsel|lawyer|agent)/.test(lower)) {
     return {
       kind: "toggleEstimate",
       target: "attorney",
       enable: true,
       label: "Enable attorney fee estimates",
-      detail: "Include bundled local counsel estimates in totals",
+      detail: "Include bundled attorney fee estimates in totals",
     };
   }
-  if (/^(?:disable|hide|turn\s+off)\s+(?:attorney|counsel)/.test(lower)) {
+  if (/^(?:disable|hide|turn\s+off)\s+(?:attorney|counsel|lawyer|agent)/.test(lower)) {
     return {
       kind: "toggleEstimate",
       target: "attorney",
@@ -408,7 +451,7 @@ export function computeContextualSuggestions(input: ContextualSuggestionInput): 
       id: "suggest:enable-translation",
       label: `Enable translation estimates (${list})`,
       detail: "Active jurisdictions require or conditionally require local translation",
-      badge: "Guardrail",
+      badge: "Missing cost",
       intent: "surcharge",
       actionKey: "enable-translation",
     });

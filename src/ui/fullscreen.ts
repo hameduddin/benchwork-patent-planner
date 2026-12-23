@@ -32,6 +32,7 @@ export interface FullscreenButtonLike {
 export interface FullscreenDocumentLike {
   documentElement: FullscreenRootLike | null;
   fullscreenElement?: Element | null;
+  fullscreenEnabled?: boolean;
   exitFullscreen?: () => Promise<void> | void;
   addEventListener?: (type: string, listener: () => void) => void;
   removeEventListener?: (type: string, listener: () => void) => void;
@@ -111,32 +112,44 @@ export function createFullscreenController(opts: FullscreenControllerOptions): F
   const enter = () => {
     const root = doc.documentElement;
     if (!root) return;
-    if (active && (!root.requestFullscreen || Boolean(doc.fullscreenElement))) return;
-    if (typeof root.requestFullscreen === "function") {
+    if (
+      active &&
+      (doc.fullscreenEnabled === false || !root.requestFullscreen || Boolean(doc.fullscreenElement))
+    ) {
+      return;
+    }
+    // Apply CSS viewport-fill fullscreen immediately so re-entering fullscreen never hangs
+    // in webviews, iframes, or browsers that restrict or defer native requestFullscreen().
+    nativeActive = Boolean(doc.fullscreenElement);
+    applyUi(true);
+    if (doc.fullscreenEnabled !== false && typeof root.requestFullscreen === "function") {
       try {
         const res = root.requestFullscreen();
         if (isPromiseLike(res)) {
           Promise.resolve(res).then(
             () => {
+              if (!active && Boolean(doc.fullscreenElement)) {
+                nativeActive = false;
+                try {
+                  void doc.exitFullscreen?.();
+                } catch {
+                  // Ignore exit failure during race cleanup.
+                }
+                return;
+              }
               nativeActive = Boolean(doc.fullscreenElement);
-              applyUi(true);
             },
             () => {
               nativeActive = false;
-              applyUi(true);
             },
           );
           return;
         }
         nativeActive = Boolean(doc.fullscreenElement);
-        applyUi(true);
-        return;
       } catch {
-        // Fall through to CSS viewport-fill fullscreen mode.
+        nativeActive = false;
       }
     }
-    nativeActive = false;
-    applyUi(true);
   };
 
   const exit = () => {

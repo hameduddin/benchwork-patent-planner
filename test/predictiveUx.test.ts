@@ -14,12 +14,15 @@ import {
   type OfficialReferencesTable,
   type UnifiedFeePlanParams,
 } from "../src/engine/index.ts";
+import { renderAnnotationsBar } from "../src/ui/annotations.ts";
 import { buildCommandItems } from "../src/ui/commandPalette.ts";
 import type { Catalog, Ctx } from "../src/ui/ctx.ts";
 import { renderFees } from "../src/ui/fees.ts";
+import { createFullscreenController } from "../src/ui/fullscreen.ts";
 import { buildLiveContextualSuggestions, previewIntentDelta } from "../src/ui/intentBar.ts";
 import { renderSidebar } from "../src/ui/sidebar.ts";
 import { defaultState, planParams, TARGET_CURRENCIES } from "../src/ui/state.ts";
+import { defaultSummaryDialogState, renderSummaryDialog, sanitizeSummaryTextForUI } from "../src/ui/summary.ts";
 import { buildWebMCPTools } from "../src/ui/webmcp.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -307,4 +310,89 @@ test("Review regressions: WAI-ARIA More menu, dark-mode danger contrast, print m
   const sum = await tools.find((t) => t.name === "generate_plan_summary")!.execute({ topic: "executive" });
   assert.equal(sum.ok, true);
   assert.equal(sum.shareSafe, true);
+});
+
+test("Deep-dive regressions: intent stopword guard, offline FX native delta, em-dash-free summary + share link, inline notes lens, and immediate CSS fullscreen", async () => {
+  const known = new Set(["US", "CA", "EP", "DE", "JP", "IN", "IT", "MY", "NO"]);
+  // Fail closed on prose & ambiguous lowercase stopwords without +/- prefix
+  assert.equal(parseIntentQuery("add note in plan", known, TARGET_CURRENCIES), null);
+  assert.equal(parseIntentQuery("delete my notes", known, TARGET_CURRENCIES), null);
+  assert.equal(parseIntentQuery("drop it", known, TARGET_CURRENCIES), null);
+  assert.equal(parseIntentQuery("add in", known, TARGET_CURRENCIES), null);
+  assert.equal(parseIntentQuery("delay filing -3m", known, TARGET_CURRENCIES), null);
+  // Still allow explicit uppercase codes, +/- prefixes, and multi-office shorthands
+  assert.deepEqual(parseIntentQuery("add IN", known, TARGET_CURRENCIES)?.kind, "addOffices");
+  assert.deepEqual(parseIntentQuery("+in", known, TARGET_CURRENCIES)?.kind, "addOffices");
+  assert.deepEqual(parseIntentQuery("drop IT", known, TARGET_CURRENCIES)?.kind, "removeOffices");
+  assert.deepEqual(parseIntentQuery("-it", known, TARGET_CURRENCIES)?.kind, "removeOffices");
+
+  // Offline / missing FX: previewIntentDelta computes exact native-currency delta instead of returning undefined
+  const { ctx, data } = await makeFixture();
+  ctx.rates = {};
+  ctx.plan = planFees(
+    planParams(ctx.s, ctx.asOf, {}, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams,
+    data,
+  ) as unknown as Ctx["plan"];
+  assert.equal(ctx.plan?.grandTotalConvertedMinor, undefined);
+  const addDE = parseIntentQuery("add DE", known, TARGET_CURRENCIES)!;
+  const offlineDelta = previewIntentDelta(ctx, addDE, data, {});
+  assert.ok(offlineDelta && /EUR/.test(offlineDelta.text), `Expected native EUR delta, got: ${JSON.stringify(offlineDelta)}`);
+
+  // Summary sanitization strips em dashes and Summary modal exposes Copy share link (#plan=)
+  assert.equal(sanitizeSummaryTextForUI("Total — CAD 500").includes("\u2014"), false);
+  const sumHtml = renderSummaryDialog(defaultSummaryDialogState(), { plan: ctx.plan as never }, ctx.asOf);
+  assert.match(sumHtml, /data-act="sum-copy-link"/);
+
+  // Notes & Sharing inline lens renders notes directly without nested <details>
+  ctx.s.annotations = [
+    {
+      id: "ann_inline_1",
+      anchor: "general:plan",
+      body: "Confirm renewal budget with finance.",
+      visibility: "shared",
+      status: "open",
+      revision: 1,
+      createdAt: "2026-03-01T00:00:00Z",
+      updatedAt: "2026-03-01T00:00:00Z",
+      replies: [],
+    },
+  ];
+  const inlineNotesHtml = renderAnnotationsBar(ctx.s, true, "", { inline: true });
+  assert.doesNotMatch(inlineNotesHtml, /<details/);
+  assert.match(inlineNotesHtml, /Confirm renewal budget with finance\./);
+  assert.match(inlineNotesHtml, /data-testid="annotations-bar"/);
+
+  // Fullscreen controller activates CSS viewport-fill synchronously even if requestFullscreen() never settles
+  const classes = new Set<string>();
+  const attrs = new Map<string, string>();
+  const ctrl = createFullscreenController({
+    doc: {
+      documentElement: {
+        classList: {
+          add: (t) => classes.add(t),
+          remove: (t) => classes.delete(t),
+          toggle: (t, force) => {
+            const on = force !== undefined ? force : !classes.has(t);
+            if (on) classes.add(t);
+            else classes.delete(t);
+            return on;
+          },
+          contains: (t) => classes.has(t),
+        },
+        requestFullscreen: () => new Promise<void>(() => {}),
+      },
+      fullscreenElement: null,
+    },
+    button: {
+      setAttribute: (k, v) => attrs.set(k, v),
+      title: "",
+    },
+    initialActive: true,
+  });
+  ctrl.exit();
+  assert.equal(ctrl.isActive(), false);
+  ctrl.enter();
+  assert.equal(ctrl.isActive(), true, "Re-entering fullscreen must activate CSS fullscreen immediately");
+  assert.equal(classes.has("pf-fullscreen"), true);
+  assert.equal(attrs.get("aria-pressed"), "true");
 });

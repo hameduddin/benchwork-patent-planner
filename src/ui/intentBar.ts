@@ -76,6 +76,46 @@ export function parsePaletteIntent(ctx: Ctx, query: string): ParsedIntent | null
   return parseIntentQuery(query, known, TARGET_CURRENCIES);
 }
 
+function computeNativeCurrencyDelta(
+  prevLines: readonly { included: boolean; currency: string; amountMinor: number; minorUnitsPerMajor: number }[],
+  nextLines: readonly { included: boolean; currency: string; amountMinor: number; minorUnitsPerMajor: number }[],
+): IntentPreviewDelta | undefined {
+  const byCur = new Map<string, { diff: number; mupm: number }>();
+  for (const l of prevLines) {
+    if (!l.included) continue;
+    const prev = byCur.get(l.currency);
+    if (prev) prev.diff -= l.amountMinor;
+    else byCur.set(l.currency, { diff: -l.amountMinor, mupm: l.minorUnitsPerMajor });
+  }
+  for (const l of nextLines) {
+    if (!l.included) continue;
+    const prev = byCur.get(l.currency);
+    if (prev) prev.diff += l.amountMinor;
+    else byCur.set(l.currency, { diff: l.amountMinor, mupm: l.minorUnitsPerMajor });
+  }
+  const nonZero = [...byCur.entries()]
+    .filter(([, v]) => v.diff !== 0)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  if (nonZero.length === 0) return { text: "No cost change", tone: "savings" };
+  const allNegative = nonZero.every(([, v]) => v.diff < 0);
+  const allPositive = nonZero.every(([, v]) => v.diff > 0);
+  if (allNegative) {
+    const parts = nonZero.slice(0, 2).map(([c, v]) => formatMinor(Math.abs(v.diff), c, v.mupm));
+    const more = nonZero.length > 2 ? ` +${nonZero.length - 2}` : "";
+    return { text: `Saves ${parts.join(" + ")}${more}`, tone: "savings" };
+  }
+  if (allPositive) {
+    const parts = nonZero.slice(0, 2).map(([c, v]) => formatMinor(v.diff, c, v.mupm));
+    const more = nonZero.length > 2 ? ` +${nonZero.length - 2}` : "";
+    return { text: `+${parts.join(" + ")}${more}`, tone: "surcharge" };
+  }
+  const parts = nonZero
+    .slice(0, 2)
+    .map(([c, v]) => `${v.diff > 0 ? "+" : "-"}${formatMinor(Math.abs(v.diff), c, v.mupm)}`);
+  const more = nonZero.length > 2 ? ` (${nonZero.length - 2} more)` : "";
+  return { text: `${parts.join(", ")}${more}`, tone: "surcharge" };
+}
+
 /**
  * Computes a side-effect-free live cost delta preview for a parsed intent so users see
  * the exact financial impact right inside the Cmd+K row before pressing Enter.
@@ -87,7 +127,6 @@ export function previewIntentDelta(
   rates: Record<string, FXRate>,
 ): IntentPreviewDelta | undefined {
   if (!engineData || !ctx.plan) return undefined;
-  if (intent.kind !== "setCurrency" && ctx.plan.grandTotalConvertedMinor === undefined) return undefined;
   if (intent.kind === "openCompare" || intent.kind === "shiftDate") {
     return intent.kind === "shiftDate" ? { text: "What-If preview", tone: "surcharge" } : undefined;
   }
@@ -117,6 +156,7 @@ export function previewIntentDelta(
       break;
     case "setHorizonYears":
       clone.years = Array.from({ length: intent.years }, (_, i) => i + 1);
+      if (!clone.stages.includes("maintenance")) clone.stages = [...clone.stages, "maintenance"];
       break;
     case "setRoute":
       clone.base = intent.route;
@@ -134,25 +174,31 @@ export function previewIntentDelta(
   try {
     const params = planParams(clone, ctx.asOf, rates, ctx.cat.epMembership);
     const nextReport = planFees(params as unknown as UnifiedFeePlanParams, engineData);
-    if (nextReport.grandTotalConvertedMinor === undefined) {
+    if (intent.kind === "setCurrency") {
+      if (nextReport.grandTotalConvertedMinor !== undefined) {
+        return {
+          text: formatMinor(nextReport.grandTotalConvertedMinor, nextReport.targetCurrency, nextReport.targetMinorUnitsPerMajor),
+          tone: "savings",
+        };
+      }
       if (nextReport.missingFXCurrencies.length) {
         return { text: `FX needed (${nextReport.missingFXCurrencies.join(", ")})`, tone: "surcharge" };
       }
       return undefined;
     }
-    if (intent.kind === "setCurrency") {
-      return {
-        text: formatMinor(nextReport.grandTotalConvertedMinor, nextReport.targetCurrency, nextReport.targetMinorUnitsPerMajor),
-        tone: "savings",
-      };
+    if (
+      ctx.plan.grandTotalConvertedMinor !== undefined &&
+      nextReport.grandTotalConvertedMinor !== undefined
+    ) {
+      const diff = nextReport.grandTotalConvertedMinor - ctx.plan.grandTotalConvertedMinor;
+      const t = nextReport.targetCurrency;
+      const m = nextReport.targetMinorUnitsPerMajor;
+      if (diff === 0) return { text: "No cost change", tone: "savings" };
+      if (diff < 0) return { text: `Saves ${formatMinor(Math.abs(diff), t, m)}`, tone: "savings" };
+      return { text: `+${formatMinor(diff, t, m)}`, tone: "surcharge" };
     }
-    if (ctx.plan.grandTotalConvertedMinor === undefined) return undefined;
-    const diff = nextReport.grandTotalConvertedMinor - ctx.plan.grandTotalConvertedMinor;
-    const t = nextReport.targetCurrency;
-    const m = nextReport.targetMinorUnitsPerMajor;
-    if (diff === 0) return { text: "No cost change", tone: "savings" };
-    if (diff < 0) return { text: `Saves ${formatMinor(Math.abs(diff), t, m)}`, tone: "savings" };
-    return { text: `+${formatMinor(diff, t, m)}`, tone: "surcharge" };
+    // Fallback when FX rates are unavailable: compute exact per-currency native delta.
+    return computeNativeCurrencyDelta(ctx.plan.lines, nextReport.lines);
   } catch {
     return undefined;
   }

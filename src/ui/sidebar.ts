@@ -195,7 +195,7 @@ function jurisdictions(ctx: Ctx, forceOpen = false): string {
     <span class="pf-combo-kbd" aria-hidden="true">/</span>
     <div id="pf-jur-combo-menu" class="pf-jur-combo-menu" hidden>
       <div class="pf-combo-presets-wrap" data-combo-presets>
-        <div class="pf-combo-group-lbl">Quick Presets</div>
+        <div class="pf-combo-group-lbl">Replace with preset</div>
         <div class="pf-combo-presets">${presetBtns}</div>
       </div>
       <div class="pf-combo-list" role="listbox" aria-label="Patent offices">${officeOpts}</div>
@@ -352,7 +352,7 @@ function dates(ctx: Ctx, forceOpen = false): string {
         : "";
     if (focusedCompactDates && !s.grant.on && !s.open.dateGrantExpanded) {
       dateChips.push(
-        `<button type="button" class="pf-date-chip" data-act="toggle-open" data-v="dateGrantExpanded" title="Click to add an expected Grant Date">+ Grant date</button>`,
+        `<button type="button" class="pf-date-chip" data-act="enable-grant" title="Enable an expected Grant Date (defaults to filing + 3 yr)">+ Grant date</button>`,
       );
     } else {
       out += dateRow({
@@ -371,13 +371,8 @@ function dates(ctx: Ctx, forceOpen = false): string {
       `<button type="button" class="pf-date-chip" data-act="enable-disclosure" title="Add a prior disclosure or planned launch date to check grace periods">+ Prior disclosure</button>`,
     );
   }
-  if (focusedCompactDates && !s.publication.on && !s.open.popDatesExtra) {
-    dateChips.push(
-      `<button type="button" class="pf-date-chip" data-act="toggle-open" data-v="popDatesExtra" title="Configure early publication, relative cascades, or office-specific dates">+ Publication / office dates</button>`,
-    );
-  }
   if (dateChips.length) {
-    out += `<div class="pf-date-chips" role="group" aria-label="Compact date controls">${dateChips.join("")}</div>`;
+    out += `<div class="pf-date-chips" role="group" aria-label="Quick date actions">${dateChips.join("")}</div>`;
   }
   const disclosureBlock = dateRow({
     key: "disclosure",

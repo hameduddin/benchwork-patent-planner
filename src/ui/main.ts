@@ -3,6 +3,7 @@
 // Deadlines views. All settings stay in this browser (localStorage).
 
 import {
+  ANNOTATION_STATUS_LABELS,
   annotationAsSummaryOpenItem,
   applyAnnotationMerge,
   buildEPMembership,
@@ -18,6 +19,8 @@ import {
   detectPlanFileKind,
   encodeNotesFile,
   encodePlanBundle,
+  epGrantPathModeTitles,
+  epGuidanceIsAllowed,
   fallbackAttorneyEstimate,
   filingDateSources,
   formatMajorInput,
@@ -186,15 +189,25 @@ let toolbarObserver: ResizeObserver | undefined;
 let lastToolbarHeight = 0;
 let heroScrolledOut = false;
 
-function captureUndoSnapshot() {
-  // Guard against clobbering a real saved plan snapshot if the user resets an already-default plan twice.
-  if (undoSnapshot && !isMeaningfullyCustomized(ctx.s)) return;
+function captureUndoSnapshot(preserveIfDefault = false) {
+  // Guard against clobbering a real saved plan snapshot ONLY if the user resets an already-default plan twice.
+  if (preserveIfDefault && undoSnapshot && !isMeaningfullyCustomized(ctx.s)) return;
   undoSnapshot = {
     state: JSON.parse(JSON.stringify(ctx.s)) as State,
     activeHeroDrawer: ctx.activeHeroDrawer,
     timelinePanOffsetDays: ctx.timelinePanOffsetDays,
     timelineScrollLeft: ctx.timelineScrollLeft,
   };
+}
+
+function formatEntityDisplay(entity: State["entity"]): string {
+  return entity === "standard" ? "Standard (Large)" : entity === "small" ? "Small / SME" : "Micro";
+}
+
+function setUnifiedShareSafe(val: boolean) {
+  summaryDlg.shareSafe = val;
+  annDlg.shareSafeExport = val;
+  ctx.shareSafeExport = val;
 }
 
 function clearTransientPlanBanners(exitFullSettings = true) {
@@ -382,6 +395,12 @@ function openDialogModal() {
 
 /** The signed pass ran out while the page was open: surface a non-destructive banner instead of reloading mid-edit (T26). */
 const passExpired = () => {
+  const hostBanner = document.getElementById("pf-session-expired");
+  if (hostBanner) {
+    hostBanner.hidden = false;
+    ctx.sessionExpired = false;
+    return;
+  }
   if (!ctx.sessionExpired) {
     ctx.sessionExpired = true;
     render({ skipSave: true });
@@ -862,7 +881,7 @@ function render(opts: { skipSave?: boolean } = {}) {
       `<div class="pf-callout warn pf-small" role="status">Some optional office data files failed to load (${esc(ctx.dataLoadWarnings.join(", "))}); all other offices remain available.</div>`,
     );
   }
-  if (ctx.sessionExpired) {
+  if (ctx.sessionExpired && !document.getElementById("pf-session-expired")) {
     globalBanners.push(
       `<div class="pf-callout warn pf-row pf-between pf-wrap" role="alert" data-testid="session-expired-banner">
         <span><strong>Access session expired:</strong> Live exchange-rate lookups are paused. Your inputs stay saved in this browser. Reload to confirm access.</span>
@@ -1231,6 +1250,14 @@ function stageDateShiftPreview(
   const s = ctx.s;
   const targetKey: ProjectDateKey =
     dateKey === "filing" ? (pctActive(s) && s.base === "pct" ? "pctFiling" : "filing") : dateKey;
+  const isTargetEnabled =
+    targetKey === "pctFiling"
+      ? s.pctFiling.on
+      : targetKey === "filing"
+        ? s.directFiling.on
+        : targetKey === "priority"
+          ? Boolean(priorityDate(s))
+          : s.grant.on;
   const baseDay =
     targetKey === "pctFiling"
       ? s.pctFiling.value
@@ -1239,10 +1266,12 @@ function stageDateShiftPreview(
         : targetKey === "priority"
           ? (priorityDate(s) ?? s.priority.value)
           : (grantDate(s) ?? s.grant.value);
-  if (!baseDay || !isDate(baseDay)) {
+  if (!isTargetEnabled || !baseDay || !isDate(baseDay)) {
+    const errMsg = `Enable a ${dateKey} date in Key Dates before staging a shift.`;
+    showToast(errMsg, false);
     return {
       ok: false,
-      message: `No valid baseline date is set for ${dateKey}.`,
+      message: errMsg,
       cliffCount: 0,
       shiftedDeadlines: 0,
     };
@@ -1256,14 +1285,19 @@ function stageDateShiftPreview(
           ? addMonths(baseDay, amount)
           : addMonths(baseDay, amount * 12);
   if (!shiftedDay || !isPlausibleDate(shiftedDay)) {
+    const boundsMsg = "Shifted date is outside valid bounds (1900-2199).";
+    showToast(boundsMsg, false);
     return {
       ok: false,
-      message: "Shifted date is outside valid bounds (1900-2199).",
+      message: boundsMsg,
       cliffCount: 0,
       shiftedDeadlines: 0,
     };
   }
+  ctx.s.open.grace = false;
+  ensureTipsSession(ctx).examplesJustCollapsed = false;
   if (ctx.s.mode !== "deadlines") {
+    ensureTipsSession(ctx).deadlinesVisited = true;
     ctx.s.mode = "deadlines";
     ctx.s.dlView = "timeline";
     recompute({ skipSave: true });
@@ -1286,7 +1320,9 @@ function stageDateShiftPreview(
           ? `Saves ${formatMinor(Math.abs(costDeltaMinor), diff.targetCurrency, diff.targetMinorUnitsPerMajor)}`
           : `+${formatMinor(costDeltaMinor, diff.targetCurrency, diff.targetMinorUnitsPerMajor)}`
       : undefined;
-  const msg = `Staged What-If: ${dateKey} -> ${shiftedDay}${costDeltaSummary ? ` (${costDeltaSummary})` : ""}${cliffs ? ` · ${cliffs} legal cliff${cliffs === 1 ? "" : "s"}` : ""}. Click Apply What-If to commit.`;
+  const dateLabel =
+    dateKey === "filing" ? "filing date" : dateKey === "priority" ? "priority date" : "grant date";
+  const msg = `Staged What-If: ${dateLabel} \u2192 ${shiftedDay}${costDeltaSummary ? ` (${costDeltaSummary})` : ""}${cliffs ? ` · ${cliffs} legal cliff${cliffs === 1 ? "" : "s"}` : ""}. Click Apply What-If to commit.`;
   showToast(msg, false);
   return {
     ok: true,
@@ -1425,9 +1461,9 @@ function updateTotalAccessibilityAndMobileBar() {
       <a class="pf-linkbtn" href="#pf-main">View breakdown</a>`;
   } else if (s.mode === "deadlines" && ctx.dl) {
     const { items } = visibleItems(ctx);
-    const upcoming = items.find((i) => !i.pastDue && i.category !== "userDate");
+    const upcoming = items.find((i) => !i.pastDue && i.date >= ctx.asOf && i.category !== "userDate");
     const nextText = upcoming ? `${prettyDate(upcoming.date)} · ${upcoming.title}` : `${items.length} deadlines`;
-    mobileBarEl.innerHTML = `<span class="pf-small"><strong>Next:</strong> ${escUi(nextText)}</span>
+    mobileBarEl.innerHTML = `<span class="pf-small"><strong>${upcoming ? "Next:" : "Deadlines:"}</strong> ${escUi(nextText)}</span>
       <a class="pf-linkbtn" href="#pf-main">View deadlines</a>`;
   } else {
     mobileBarEl.innerHTML = "";
@@ -1977,15 +2013,32 @@ const disclaimer = () =>
   DISCLAIMER_TEXT +
   (ctx.custom?.length ? ` Custom rules: values for ${ctx.custom.join(", ")} were edited in this browser and differ from the bundled data.` : "");
 const DISCLAIMER_TEXT =
-  "Estimates only; not legal advice and no agent-client relationship. Fees, rules and deadlines may be out of date or wrong: confirm with the patent office or your patent agent before relying on them. Not a docketing system. Exchange rates are indicative. Attorney and translation amounts are generic estimates, not quotes.";
+  "Estimates only; not legal advice and no practitioner-client relationship. Fees, rules and deadlines may be out of date or wrong: confirm with the patent office or a qualified patent professional before relying on them. Not a docketing system. Exchange rates are indicative. Attorney and translation amounts are generic estimates, not quotes.";
 
-function buildSummaryContext(): SummaryBuildContext {
+function buildSummaryContext(shareSafe = summaryDlg.shareSafe): SummaryBuildContext {
   const s = ctx.s;
   const active = activeOffices(s);
+  const hasCustomQuotes =
+    Object.keys(s.attorneyOverrides ?? {}).length > 0 ||
+    Object.keys(s.translationOverrides ?? {}).length > 0;
   let plan = ctx.plan as unknown as import("../engine/index.ts").FeePlannerReport | undefined;
   let deadlines = ctx.dl as unknown as import("../engine/index.ts").ProjectDeadlinesReport | undefined;
   if (active.length && engine) {
-    if (!plan && s.stages.length) {
+    if (shareSafe && hasCustomQuotes && s.stages.length) {
+      try {
+        const sanitizedState: State = {
+          ...s,
+          attorneyOverrides: {},
+          translationOverrides: {},
+        };
+        plan = planFees(
+          planParams(sanitizedState, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams,
+          engine,
+        );
+      } catch {
+        plan = undefined;
+      }
+    } else if (!plan && s.stages.length) {
       try {
         plan = runPlan() as unknown as import("../engine/index.ts").FeePlannerReport;
       } catch {
@@ -2053,7 +2106,7 @@ function updateNotesBadge() {
   btn.classList.toggle("has-notes", count > 0);
 }
 
-type ShareFeedbackTarget = "bar" | "modal" | "toast";
+type ShareFeedbackTarget = "bar" | "modal" | "toast" | "summary";
 
 function reportShareOrExportError(target: ShareFeedbackTarget, prefix: string, err: unknown): string {
   const detail = err instanceof Error ? err.message.trim() : String(err ?? "").trim();
@@ -2063,6 +2116,9 @@ function reportShareOrExportError(target: ShareFeedbackTarget, prefix: string, e
     ctx.notesBarFeedback = msg;
     ctx.shareError = msg;
     render();
+  } else if (target === "summary") {
+    summaryFeedback = msg;
+    renderSummaryModal();
   } else if (target === "toast") {
     ctx.shareError = msg;
     showToast(msg, false);
@@ -2130,7 +2186,7 @@ function exportNotesFileAction(target: ShareFeedbackTarget = "modal"): string {
 
 function exportReviewPacketAction(target: ShareFeedbackTarget = "modal"): string {
   try {
-    const ctxIn = buildSummaryContext();
+    const ctxIn = buildSummaryContext(annDlg.shareSafeExport);
     const bundle = stateToPlanBundle(
       ctx.s,
       ctx.asOf,
@@ -2140,14 +2196,15 @@ function exportReviewPacketAction(target: ShareFeedbackTarget = "modal"): string
     const rawHtml = buildReviewPacketHTML(bundle, ctxIn.plan, ctxIn.deadlines, {
       includePrivate: !annDlg.shareSafeExport,
     });
-    const html = annDlg.shareSafeExport
+    const cleanedHtml = (annDlg.shareSafeExport
       ? rawHtml
           .replace(/<p>Share-Safe Mode omitted \d+ private item\(s\)\.<\/p>\n?/gi, "")
           .replace(/Share-Safe Mode omitted \d+ private item\(s\)\./gi, "")
           .replace(/<span[^>]*>\s*\d+\s+private note\(s\)\s+omitted\s*<\/span>/gi, "")
           .replace(/\s*\(\d+\s+private omitted\)/gi, "")
-      : rawHtml;
-    download(`${bundle.planId}-review-packet.html`, "text/html;charset=utf-8", html);
+      : rawHtml
+    ).replace(/\s*\u2014\s*/g, " - ");
+    download(`${bundle.planId}-review-packet.html`, "text/html;charset=utf-8", cleanedHtml);
     const msg = `Downloaded offline Review Packet (${bundle.planId}-review-packet.html).`;
     ctx.shareError = undefined;
     if (target === "bar") {
@@ -2176,7 +2233,7 @@ function copyShareUrlAction(target: ShareFeedbackTarget = "modal") {
               throw new Error("Clipboard API unavailable in this browser context.");
             }
             await navigator.clipboard.writeText(fullUrl);
-            msg = `Copied share link (${res.fragment.length} chars, private notes left out).`;
+            msg = `Copied share link (${res.fragment.length} chars, private notes & custom quotes left out).`;
           } catch {
             clipboardFailed = true;
             msg = `Share link ready (${res.fragment.length} chars): ${fullUrl}`;
@@ -2189,6 +2246,9 @@ function copyShareUrlAction(target: ShareFeedbackTarget = "modal") {
         if (target === "bar") {
           ctx.notesBarFeedback = msg;
           render();
+        } else if (target === "summary") {
+          summaryFeedback = msg;
+          renderSummaryModal();
         } else if (target === "toast") {
           if (clipboardFailed) {
             // Fall back to Notes dialog so the user can select and copy the full URL cleanly.
@@ -2206,10 +2266,10 @@ function copyShareUrlAction(target: ShareFeedbackTarget = "modal") {
         }
       })
       .catch((err) => {
-        reportShareOrExportError(target, "Could not build share link", err);
+        reportShareOrExportError(target === "summary" ? "toast" : target, "Could not build share link", err);
       });
   } catch (err) {
-    reportShareOrExportError(target, "Could not build share link", err);
+    reportShareOrExportError(target === "summary" ? "toast" : target, "Could not build share link", err);
   }
 }
 
@@ -2222,7 +2282,7 @@ function renderSummaryModal() {
   openDialogModal();
 }
 
-function downloadICS(target: ShareFeedbackTarget = "bar") {
+function downloadICS(target: ShareFeedbackTarget = "bar"): boolean {
   const input = buildSummaryContext();
   const targetDl =
     summaryDlg.onlyFilteredICS && input.filteredDeadlines ? input.filteredDeadlines : input.deadlines;
@@ -2230,7 +2290,7 @@ function downloadICS(target: ShareFeedbackTarget = "bar") {
     const msg = "Nothing to export yet: choose at least one office.";
     statusEl.textContent = msg;
     if (target === "toast") showToast(msg, false);
-    return;
+    return false;
   }
   const icsText = buildCalendarICS(targetDl, ctx.asOf, {
     includePastDue: summaryDlg.includePastDueICS,
@@ -2240,13 +2300,23 @@ function downloadICS(target: ShareFeedbackTarget = "bar") {
   });
   download(`patent-deadlines-${ctx.asOf}.ics`, "text/calendar;charset=utf-8", icsText);
   if (target === "toast") showToast(`Exported patent-deadlines-${ctx.asOf}.ics.`, false);
+  return true;
 }
 
-function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
+function exportFile(fmt: string, target: ShareFeedbackTarget = "bar"): boolean {
   if (fmt === "ics") return downloadICS(target);
-  if (fmt === "ptplan") return void exportPlanBundleAction(target);
-  if (fmt === "ptnotes") return void exportNotesFileAction(target);
-  if (fmt === "packet") return void exportReviewPacketAction(target);
+  if (fmt === "ptplan") {
+    const res = exportPlanBundleAction(target);
+    return !res.startsWith("Could not ");
+  }
+  if (fmt === "ptnotes") {
+    const res = exportNotesFileAction(target);
+    return !res.startsWith("Could not ");
+  }
+  if (fmt === "packet") {
+    const res = exportReviewPacketAction(target);
+    return !res.startsWith("Could not ");
+  }
   const s = ctx.s;
   const stamp = ctx.asOf;
   if (s.mode === "fees") {
@@ -2255,7 +2325,7 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
       const msg = "Nothing to export yet: choose at least one office and phase.";
       statusEl.textContent = msg;
       if (target === "toast") showToast(msg, false);
-      return;
+      return false;
     }
     const t = p.targetCurrency;
     const m = p.targetMinorUnitsPerMajor;
@@ -2263,7 +2333,7 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
     if (fmt === "json") {
       download(`patent-fees-${stamp}.json`, "application/json", JSON.stringify({ disclaimer: disclaimer(), settings: planParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership), report: p }, null, 2));
       if (target === "toast") showToast(`Exported patent-fees-${stamp}.json.`, false);
-      return;
+      return true;
     }
     if (fmt === "csv") {
       download(
@@ -2291,7 +2361,7 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
         ])
       );
       if (target === "toast") showToast(`Exported patent-fees-${stamp}.csv.`, false);
-      return;
+      return true;
     }
     if (fmt === "md") {
       let md = `# Patent fee estimate\n\nCalculated ${prettyDate(ctx.asOf)} with Benchwork Patent Planner, benchwork.ca (data as of ${prettyDate(ctx.cat.dataAsOf)}).\n\n> ${disclaimer()}\n\n**Total:** ${p.grandTotalConvertedMinor === undefined ? `FX rate needed for ${p.missingFXCurrencies.join(", ")}` : formatMinor(p.grandTotalConvertedMinor, t, m)}\n\n`;
@@ -2303,14 +2373,14 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
       }
       download(`patent-fees-${stamp}.md`, "text/markdown", md);
       if (target === "toast") showToast(`Exported patent-fees-${stamp}.md.`, false);
-      return;
+      return true;
     }
   } else {
     if (!ctx.dl) {
       const msg = "Nothing to export yet: choose at least one office.";
       statusEl.textContent = msg;
       if (target === "toast") showToast(msg, false);
-      return;
+      return false;
     }
     // One list for every format: the deadlines currently shown (filters applied).
     const { items } = visibleItems(ctx);
@@ -2318,7 +2388,7 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
       const msg = "Nothing to export: every deadline is hidden by the current filters.";
       statusEl.textContent = msg;
       if (target === "toast") showToast(msg, false);
-      return;
+      return false;
     }
     const typeTitle = (c: string) => DEADLINE_TYPES.find((t) => t.categories.includes(c))?.title ?? c;
     const who = (o: string) => (o === "USER" ? "You" : o === "NOTE" ? "Marker" : officeLabel(o));
@@ -2339,7 +2409,7 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
     if (fmt === "json") {
       download(`patent-deadlines-${stamp}.json`, "application/json", JSON.stringify({ disclaimer: disclaimer(), calculatedFor: ctx.asOf, settings: deadlineParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership), deadlines: rows, markers: s.notes }, null, 2));
       if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.json.`, false);
-      return;
+      return true;
     }
     if (fmt === "csv") {
       download(
@@ -2353,7 +2423,7 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
         ])
       );
       if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.csv.`, false);
-      return;
+      return true;
     }
     if (fmt === "md") {
       const cell = (t: string) => t.replace(/\|/g, "/").replace(/\n/g, " ");
@@ -2361,10 +2431,14 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar") {
       for (const r of rows) md += `| ${r.date}${r.endDate ? ` – ${r.endDate}` : ""}${r.pastDue ? " (past)" : ""} | ${cell(r.office)} | ${cell(r.type)} | ${cell(r.milestone)}${r.ambiguous ? " ⚠" : ""} | ${cell(r.fee)} |\n`;
       download(`patent-deadlines-${stamp}.md`, "text/markdown", md);
       if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.md.`, false);
-      return;
+      return true;
     }
   }
-  if (fmt === "print") window.print();
+  if (fmt === "print") {
+    window.print();
+    return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -2394,6 +2468,7 @@ function act(el: HTMLElement, ev: Event) {
     case "sidebar-density": {
       const expandAll = v === "all";
       const keys = s.mode === "fees" ? ["phases", "years", "entity", "attorney", "fx"] : ["phases", "years"];
+      s.open.sidebarDensity = expandAll ? "all" : "focused";
       s.open.jur = true;
       s.open.dates = true;
       for (const key of keys) s.open[key] = expandAll;
@@ -2528,9 +2603,7 @@ function act(el: HTMLElement, ev: Event) {
         moreMenuEl.hidden = !willOpen;
         moreBtnEl.setAttribute("aria-expanded", String(willOpen));
         if (willOpen) {
-          moreMenuEl.classList.remove("pf-more-menu-left");
-          const rect = moreMenuEl.getBoundingClientRect();
-          if (rect.left < 8) moreMenuEl.classList.add("pf-more-menu-left");
+          positionMoreMenu();
           moreMenuEl.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
         }
       }
@@ -2546,13 +2619,7 @@ function act(el: HTMLElement, ev: Event) {
       return;
     }
     case "more-export-toggle": {
-      const listEl = document.getElementById("pf-more-export-list");
-      const toggleBtn = document.getElementById("pf-more-export-toggle");
-      if (listEl) {
-        const nextHidden = !listEl.hidden;
-        listEl.hidden = nextHidden;
-        toggleBtn?.setAttribute("aria-expanded", String(!nextHidden));
-      }
+      setMoreExportExpanded();
       return;
     }
     case "more-export":
@@ -2639,12 +2706,18 @@ function act(el: HTMLElement, ev: Event) {
       });
     case "preset": {
       const presets = ctx.cat.presets?.officePresets ?? PRESETS;
-      return update((s) => setOffices(s, presets.find((p) => p.name === v)!.offices));
+      const found = presets.find((p) => p.name === v);
+      if (!found) return;
+      captureUndoSnapshot();
+      update((s) => setOffices(s, found.offices));
+      showToast(`Replaced offices with "${found.name}" (${found.offices.join(", ")}).`, true);
+      return;
     }
     case "preset-menu": {
       const val = (el as HTMLSelectElement).value;
       if (!val) return;
       const presets = ctx.cat.presets?.officePresets ?? PRESETS;
+      captureUndoSnapshot();
       return update((s) => {
         if (val === "clear") setOffices(s, []);
         else {
@@ -2665,8 +2738,13 @@ function act(el: HTMLElement, ev: Event) {
       const o = (el as HTMLSelectElement).value;
       return update((s) => addOffice(s, o));
     }
-    case "clear-offices":
-      return update((s) => setOffices(s, []));
+    case "clear-offices": {
+      if (!ctx.s.offices.length) return;
+      captureUndoSnapshot();
+      update((s) => setOffices(s, []));
+      showToast("Cleared all selected offices.", true);
+      return;
+    }
     case "remove-office": {
       // N15: Ignore the second click of a double-click at the same pointer coordinate so removing one chip never shifts & deletes a neighbor, while allowing sequential clicks on different offices.
       const nowMs = Date.now();
@@ -2723,10 +2801,15 @@ function act(el: HTMLElement, ev: Event) {
       return update((s) => {
         s.years = Array.from({ length: 20 }, (_, i) => i + 1);
       });
-    case "years-none":
-      return update((s) => {
+    case "years-none": {
+      if (!ctx.s.years.length) return;
+      captureUndoSnapshot();
+      update((s) => {
         s.years = [];
       });
+      showToast("Cleared all fee years.", true);
+      return;
+    }
     case "include-all":
       return update((s) => {
         s.muted = [];
@@ -2925,11 +3008,15 @@ function act(el: HTMLElement, ev: Event) {
       return applyQuickAttorney();
     case "qt-translation":
       return applyQuickTranslation();
-    case "reset-overrides":
-      return update((s) => {
+    case "reset-overrides": {
+      captureUndoSnapshot();
+      update((s) => {
         s.attorneyOverrides = {};
         s.translationOverrides = {};
       });
+      showToast("Reset custom attorney and translation overrides.", true);
+      return;
+    }
     case "edit-estimate":
       return openEstimateEditor(v);
     case "est-reset": {
@@ -3091,6 +3178,25 @@ function act(el: HTMLElement, ev: Event) {
         s.attorney = true;
         s.open.attorney = true;
       });
+    case "enable-grant":
+      return update((s) => {
+        const f = filingDate(s) ?? ctx.asOf;
+        const val = s.grant.value && isDate(s.grant.value) ? s.grant.value : addMonths(f, 36);
+        s.grant = { on: true, value: val };
+        s.open.dateGrantExpanded = true;
+        const anchor = pctActive(s) && s.base === "pct" ? "pctFiling" : "filing";
+        s.dateSpecs = {
+          ...(s.dateSpecs ?? {}),
+          grant: {
+            enabled: true,
+            mode: "Linked",
+            fixedDay: val,
+            anchor,
+            offsetValue: 3,
+            offsetUnit: "yr",
+          },
+        };
+      });
     case "enable-disclosure":
       return update((s) => {
         s.disclosure.on = true;
@@ -3115,7 +3221,7 @@ function act(el: HTMLElement, ev: Event) {
       update((s) => {
         s.entity = nextEntity;
       });
-      showToast(`Entity tier set to ${nextEntity}.`, true);
+      showToast(`Entity tier set to ${formatEntityDisplay(nextEntity)}.`, true);
       return;
     }
     case "hero-horizon": {
@@ -3139,20 +3245,51 @@ function act(el: HTMLElement, ev: Event) {
         const nextReport = planFees(params as unknown as UnifiedFeePlanParams, engine);
         const curMinor = ctx.plan.grandTotalConvertedMinor;
         const nextMinor = nextReport.grandTotalConvertedMinor;
-        const deltaText =
-          curMinor !== undefined && nextMinor !== undefined
-            ? nextMinor < curMinor
+        let deltaText = "";
+        let isCostUp = false;
+        if (curMinor !== undefined && nextMinor !== undefined) {
+          isCostUp = nextMinor > curMinor;
+          deltaText =
+            nextMinor < curMinor
               ? `Saves ${formatMinor(curMinor - nextMinor, ctx.plan.targetCurrency, ctx.plan.targetMinorUnitsPerMajor)}`
               : nextMinor > curMinor
                 ? `+${formatMinor(nextMinor - curMinor, ctx.plan.targetCurrency, ctx.plan.targetMinorUnitsPerMajor)}`
-                : "No cost change"
-            : "Fetch FX to preview single-currency savings";
+                : "No cost change";
+        } else {
+          // Compute exact native-currency savings even when FX rates are unavailable.
+          const byCur = new Map<string, { diff: number; mupm: number }>();
+          for (const l of ctx.plan.lines) {
+            if (!l.included) continue;
+            const prev = byCur.get(l.currency);
+            if (prev) prev.diff -= l.amountMinor;
+            else byCur.set(l.currency, { diff: -l.amountMinor, mupm: l.minorUnitsPerMajor });
+          }
+          for (const l of nextReport.lines) {
+            if (!l.included) continue;
+            const prev = byCur.get(l.currency);
+            if (prev) prev.diff += l.amountMinor;
+            else byCur.set(l.currency, { diff: l.amountMinor, mupm: l.minorUnitsPerMajor });
+          }
+          const nonZero = [...byCur.entries()].filter(([, d]) => d.diff !== 0);
+          if (nonZero.length === 0) {
+            deltaText = "No cost change";
+          } else if (nonZero.every(([, d]) => d.diff < 0)) {
+            deltaText = `Saves ${nonZero.map(([c, d]) => formatMinor(Math.abs(d.diff), c, d.mupm)).join(" + ")}`;
+          } else if (nonZero.every(([, d]) => d.diff > 0)) {
+            isCostUp = true;
+            deltaText = `+${nonZero.map(([c, d]) => formatMinor(d.diff, c, d.mupm)).join(" + ")}`;
+          } else {
+            deltaText = nonZero
+              .map(([c, d]) => `${d.diff > 0 ? "+" : "-"}${formatMinor(Math.abs(d.diff), c, d.mupm)}`)
+              .join(", ");
+          }
+        }
         ctx.guardrailPreview = {
           id: "trim-claims-15",
           title: `Trim claims from ${ctx.s.claims} to 15`,
           detail: "Removes EPO excess claim surcharges above 15 claims without changing offices or route.",
           deltaText,
-          isCostUp: curMinor !== undefined && nextMinor !== undefined && nextMinor > curMinor,
+          isCostUp,
           applyAct: "apply-trim-claims",
         };
         render({ skipSave: true });
@@ -3620,8 +3757,9 @@ function act(el: HTMLElement, ev: Event) {
       summaryFeedback = "";
       return renderSummaryModal();
     case "sum-sharesafe":
-      summaryDlg.shareSafe = input.checked;
+      setUnifiedShareSafe(input.checked);
       summaryFeedback = "";
+      render({ skipSave: true });
       return renderSummaryModal();
     case "blurb-cost":
       summaryDlg.includeCostTable = input.checked;
@@ -3689,7 +3827,10 @@ function act(el: HTMLElement, ev: Event) {
       return;
     }
     case "sum-download-ics":
-      return downloadICS();
+      return void downloadICS();
+    case "sum-copy-link":
+      copyShareUrlAction("summary");
+      return;
     case "sum-export": {
       if (!v) return;
       if (v === "print") {
@@ -3697,7 +3838,7 @@ function act(el: HTMLElement, ev: Event) {
         exportFile("print", "toast");
         return;
       }
-      exportFile(v);
+      const ok = exportFile(v, "summary");
       const labels: Record<string, string> = {
         csv: "CSV",
         md: "Markdown",
@@ -3706,7 +3847,9 @@ function act(el: HTMLElement, ev: Event) {
         ptnotes: "Saved notes (.ptnotes.json)",
         json: "JSON",
       };
-      summaryFeedback = `Exported ${labels[v] ?? v}.`;
+      summaryFeedback = ok
+        ? `Exported ${labels[v] ?? v}${v === "packet" || v === "ptplan" || v === "ptnotes" ? (summaryDlg.shareSafe ? " (Share-Safe)" : " (including private notes)") : ""}.`
+        : statusEl.textContent || "Nothing to export yet.";
       renderSummaryModal();
       return;
     }
@@ -3799,15 +3942,13 @@ function act(el: HTMLElement, ev: Event) {
       return renderAnnotationsModal();
     case "ann-sharesafe-bar":
       dismissTip(ctx, "notes-annotation");
-      annDlg.shareSafeExport = input.checked;
-      ctx.shareSafeExport = input.checked;
+      setUnifiedShareSafe(input.checked);
       ctx.notesBarFeedback = "";
       return render();
     case "ann-sharesafe":
       dismissTip(ctx, "notes-annotation");
       captureAnnotationDraft();
-      annDlg.shareSafeExport = input.checked;
-      ctx.shareSafeExport = input.checked;
+      setUnifiedShareSafe(input.checked);
       annDlg.feedback = "";
       annDlg.error = "";
       render();
@@ -3887,7 +4028,7 @@ function act(el: HTMLElement, ev: Event) {
         persistState(ctx.s);
         render();
         annDlg.error = "";
-        annDlg.feedback = `Visibility set to ${res.updated.visibility}.`;
+        annDlg.feedback = `Visibility set to ${res.updated.visibility === "private" ? "Private" : "Shared"}.`;
       }
       return renderAnnotationsModal();
     }
@@ -3901,7 +4042,7 @@ function act(el: HTMLElement, ev: Event) {
         target.updatedAt = nowISOSeconds();
         persistState(ctx.s);
         render();
-        annDlg.feedback = `Updated status to ${nextSt}.`;
+        annDlg.feedback = `Updated status to ${ANNOTATION_STATUS_LABELS[nextSt] ?? nextSt}.`;
       }
       return renderAnnotationsModal();
     }
@@ -4230,6 +4371,7 @@ function switchTabMode(mode: State["mode"], pushHistory = true) {
     }
   }
   ctx.activeFeeFilter = undefined;
+  ensureTipsSession(ctx).examplesJustCollapsed = false;
   if (mode === "deadlines") {
     ensureTipsSession(ctx).deadlinesVisited = true;
   }
@@ -4252,12 +4394,61 @@ window.addEventListener("popstate", (ev) => {
     switchTabMode(mode, false);
   }
 });
+function setMoreExportExpanded(forceOpen?: boolean) {
+  const listEl = document.getElementById("pf-more-export-list");
+  const toggleBtn = document.getElementById("pf-more-export-toggle");
+  if (!listEl) return;
+  const nextOpen = forceOpen !== undefined ? forceOpen : listEl.hidden;
+  listEl.hidden = !nextOpen;
+  toggleBtn?.setAttribute("aria-expanded", String(nextOpen));
+  const meta = toggleBtn?.querySelector<HTMLElement>(".pf-more-meta");
+  if (meta) meta.textContent = nextOpen ? "8 formats \u25B4" : "8 formats \u25BE";
+  positionMoreMenu();
+}
+
+function positionMoreMenu() {
+  if (!moreMenuEl || !moreBtnEl || moreMenuEl.hidden) return;
+  moreMenuEl.classList.remove("pf-more-menu-left", "pf-more-menu-up");
+  moreMenuEl.style.left = "";
+  moreMenuEl.style.right = "";
+  moreMenuEl.style.maxHeight = "";
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+  const btnRect = moreBtnEl.getBoundingClientRect();
+  const spaceBelow = Math.floor(vh - btnRect.bottom - 14);
+  const spaceAbove = Math.floor(btnRect.top - 14);
+  if (spaceBelow < 360 && spaceAbove > spaceBelow) {
+    moreMenuEl.classList.add("pf-more-menu-up");
+    moreMenuEl.style.maxHeight = `${Math.max(96, Math.min(spaceAbove, vh - 24))}px`;
+  } else {
+    moreMenuEl.style.maxHeight = `${Math.max(96, Math.min(spaceBelow, vh - 24))}px`;
+  }
+  const rect = moreMenuEl.getBoundingClientRect();
+  if (rect.left < 8) {
+    moreMenuEl.classList.add("pf-more-menu-left");
+    const flipped = moreMenuEl.getBoundingClientRect();
+    if (flipped.right > vw - 8) {
+      const shift = Math.ceil(flipped.right - (vw - 8));
+      moreMenuEl.style.left = `${-shift}px`;
+    }
+  }
+}
+
 function closeMoreMenu() {
-  if (moreMenuEl) moreMenuEl.hidden = true;
+  if (moreMenuEl) {
+    moreMenuEl.hidden = true;
+    moreMenuEl.classList.remove("pf-more-menu-left", "pf-more-menu-up");
+    moreMenuEl.style.left = "";
+    moreMenuEl.style.right = "";
+    moreMenuEl.style.maxHeight = "";
+  }
   if (moreBtnEl) moreBtnEl.setAttribute("aria-expanded", "false");
   const exportList = document.getElementById("pf-more-export-list");
   if (exportList) exportList.hidden = true;
-  document.getElementById("pf-more-export-toggle")?.setAttribute("aria-expanded", "false");
+  const exportToggle = document.getElementById("pf-more-export-toggle");
+  exportToggle?.setAttribute("aria-expanded", "false");
+  const meta = exportToggle?.querySelector<HTMLElement>(".pf-more-meta");
+  if (meta) meta.textContent = "8 formats \u25BE";
 }
 
 function requestReset() {
@@ -4274,7 +4465,7 @@ function requestReset() {
     restoreSlotEl?.querySelector<HTMLElement>(".pf-reset-safeguard button")?.focus();
     return;
   }
-  captureUndoSnapshot();
+  captureUndoSnapshot(true);
   const preservedLayout = ctx.s.open.settingsLayout;
   const preservedScenariosHidden = ctx.s.open.scenariosHidden;
   ctx.s = resetState();
@@ -4296,6 +4487,7 @@ function requestReset() {
   ctx.notesBarFeedback = "";
   annDlg = defaultAnnotationsDialogState();
   summaryDlg = defaultSummaryDialogState();
+  setUnifiedShareSafe(true);
   recompute();
   showToast("Reset plan to defaults.", true);
 }
@@ -4349,6 +4541,7 @@ function loadExamplePlan(exampleId: string, { confirmOverwrite = true, withUndo 
   ctx.notesBarFeedback = meta ? `Loaded example: ${meta.label}` : "";
   annDlg = defaultAnnotationsDialogState();
   summaryDlg = defaultSummaryDialogState();
+  setUnifiedShareSafe(true);
   recompute();
   if (meta) showToast(`Loaded "${meta.label}".`, withUndo);
 }
@@ -4375,13 +4568,17 @@ document.getElementById("pf-more-feedback")?.addEventListener("click", () => {
   closeMoreMenu();
 });
 // WAI-ARIA keyboard navigation for #pf-more-menu and [role="tablist"] controls.
+moreMenuEl?.querySelectorAll<HTMLElement>('[role="menuitem"]').forEach((item) => {
+  item.setAttribute("tabindex", "-1");
+});
 moreMenuEl?.addEventListener("keydown", (ev) => {
   if (!moreMenuEl || moreMenuEl.hidden) return;
   const items = [...moreMenuEl.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')].filter(
     (el) => !el.closest("[hidden]"),
   );
   if (!items.length) return;
-  const idx = items.indexOf(document.activeElement as HTMLElement);
+  const active = document.activeElement as HTMLElement | null;
+  const idx = active ? items.indexOf(active) : -1;
   if (ev.key === "ArrowDown") {
     ev.preventDefault();
     items[(idx + 1 + items.length) % items.length]?.focus();
@@ -4394,7 +4591,26 @@ moreMenuEl?.addEventListener("keydown", (ev) => {
   } else if (ev.key === "End") {
     ev.preventDefault();
     items[items.length - 1]?.focus();
+  } else if (ev.key === "ArrowRight" && active?.id === "pf-more-export-toggle") {
+    ev.preventDefault();
+    setMoreExportExpanded(true);
+    document.querySelector<HTMLElement>('#pf-more-export-list [role="menuitem"]')?.focus();
+  } else if (
+    ev.key === "ArrowLeft" &&
+    (active?.id === "pf-more-export-toggle" || active?.closest("#pf-more-export-list"))
+  ) {
+    ev.preventDefault();
+    setMoreExportExpanded(false);
+    document.getElementById("pf-more-export-toggle")?.focus();
+  } else if (ev.key === "Tab") {
+    closeMoreMenu();
   }
+});
+document.getElementById("pf-more-wrap")?.addEventListener("focusout", (ev) => {
+  if (!moreMenuEl || moreMenuEl.hidden) return;
+  const next = (ev as FocusEvent).relatedTarget as Node | null;
+  const wrap = document.getElementById("pf-more-wrap");
+  if (next && !wrap?.contains(next)) closeMoreMenu();
 });
 root.addEventListener("keydown", (ev) => {
   const tab = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[role="tab"]');
@@ -4545,7 +4761,7 @@ const commandPalette = createCommandPalette({
             update((s) => {
               s.epMode = g.recommendedMode;
             });
-            showToast(`Applied EP post-grant path: ${g.recommendedMode}.`, true);
+            showToast(`Applied EP post-grant path: ${epGrantPathModeTitles[g.recommendedMode] ?? g.recommendedMode}.`, true);
           }
           break;
         }
@@ -4581,51 +4797,111 @@ const commandPalette = createCommandPalette({
         return;
       }
       if (intent.kind === "openCompare") {
+        if (intent.tab === "ep") {
+          const active = activeOffices(ctx.s);
+          const hasEP =
+            (active.includes("EP") || active.includes("EP-UP")) &&
+            (ctx.s.stages.includes("grant") || ctx.s.stages.includes("maintenance"));
+          if (!hasEP) {
+            showToast("Add EP and include Grant or Maintenance stages to compare EP post-grant paths.", false);
+            return;
+          }
+        }
         if (ctx.s.mode !== "fees") switchTabMode("fees", true);
         ctx.s.open.npeExpanded = true;
         ctx.s.open.npeMinimized = false;
         ctx.s.open.npeTab = intent.tab;
         if (ctx.s.open.feeLens === "compare") ctx.s.open.feeLens = "offices";
+        if (intent.tab === "tiers") {
+          ctx.s.open.compare = true;
+          runCompare();
+        }
         render();
+        if (intent.tab === "tiers") {
+          const needed = neededCurrencies(ctx).filter((c) => !ctx.s.manualRates[c]);
+          if (needed.some((c) => !ctx.fx.fetched[c] && !ctx.fx.errors[c])) void lookUpFX();
+        }
         return;
       }
-      captureUndoSnapshot();
       switch (intent.kind) {
-        case "addOffices":
+        case "addOffices": {
+          const changed = intent.offices.filter(
+            (code) => !ctx.s.offices.includes(code) || ctx.s.muted.includes(code),
+          );
+          if (!changed.length) {
+            showToast(`${intent.offices.join(", ")} already active in your plan.`, false);
+            return;
+          }
+          captureUndoSnapshot();
           update((s) => {
-            for (const code of intent.offices) addOffice(s, code);
+            for (const code of changed) addOffice(s, code);
           });
-          showToast(`Added ${intent.offices.join(", ")}.`, true);
+          showToast(`Added ${changed.join(", ")}.`, true);
           break;
-        case "removeOffices":
+        }
+        case "removeOffices": {
+          const present = intent.offices.filter((code) => ctx.s.offices.includes(code));
+          if (!present.length) {
+            showToast(`${intent.offices.join(", ")} not in your active plan.`, false);
+            return;
+          }
+          captureUndoSnapshot();
           update((s) => {
             setOffices(
               s,
-              s.offices.filter((o) => !intent.offices.includes(o)),
+              s.offices.filter((o) => !present.includes(o)),
             );
           });
-          showToast(`Removed ${intent.offices.join(", ")}.`, true);
+          showToast(`Removed ${present.join(", ")}.`, true);
           break;
+        }
         case "setCurrency":
+          if (ctx.s.target === intent.currency) {
+            showToast(`Target currency is already ${intent.currency}.`, false);
+            return;
+          }
+          captureUndoSnapshot();
           update((s) => {
-            if (s.target !== intent.currency) s.manualRates = {};
+            s.manualRates = {};
             s.target = intent.currency;
           });
           showToast(`Target currency switched to ${intent.currency}.`, true);
           break;
         case "setEntity":
+          if (ctx.s.entity === intent.entity) {
+            showToast(`Entity tier is already ${formatEntityDisplay(intent.entity)}.`, false);
+            return;
+          }
+          captureUndoSnapshot();
           update((s) => {
             s.entity = intent.entity;
           });
-          showToast(`Entity tier set to ${intent.entity}.`, true);
+          showToast(`Entity tier set to ${formatEntityDisplay(intent.entity)}.`, true);
           break;
-        case "setHorizonYears":
+        case "setHorizonYears": {
+          const nextYears = Array.from({ length: intent.years }, (_, i) => i + 1);
+          const sameYears =
+            ctx.s.stages.includes("maintenance") &&
+            ctx.s.years.length === nextYears.length &&
+            nextYears.every((y, i) => ctx.s.years[i] === y);
+          if (sameYears) {
+            showToast(`Renewal horizon is already Years 1-${intent.years}.`, false);
+            return;
+          }
+          captureUndoSnapshot();
           update((s) => {
-            s.years = Array.from({ length: intent.years }, (_, i) => i + 1);
+            s.years = nextYears;
+            if (!s.stages.includes("maintenance")) s.stages = [...s.stages, "maintenance"];
           });
-          showToast(`Fee horizon set to Years 1-${intent.years}.`, true);
+          showToast(`Renewal horizon set to Years 1-${intent.years}.`, true);
           break;
+        }
         case "setRoute":
+          if (ctx.s.base === intent.route) {
+            showToast(`Filing route is already ${intent.route === "pct" ? "PCT National Phase" : "Direct Filing"}.`, false);
+            return;
+          }
+          captureUndoSnapshot();
           update((s) => {
             s.base = intent.route;
             if (intent.route === "pct") s.open.npeMinimized = false;
@@ -4633,19 +4909,46 @@ const commandPalette = createCommandPalette({
           });
           showToast(`Switched filing route to ${intent.route === "pct" ? "PCT National Phase" : "Direct Filing"}.`, true);
           break;
-        case "setEpMode":
+        case "setEpMode": {
+          const active = activeOffices(ctx.s);
+          const hasEP = active.includes("EP") || active.includes("EP-UP");
+          if (!hasEP) {
+            showToast("Add EP to your plan before setting an EP post-grant path.", false);
+            return;
+          }
+          const g = ctx.epGuidance ?? epPathGuidanceFor(ctx.s, ctx.cat.epMembership, undefined, ctx.asOf);
+          if (!epGuidanceIsAllowed(g, intent.mode)) {
+            showToast(`${epGrantPathModeTitles[intent.mode]} is unavailable for the current EP states or grant date.`, false);
+            return;
+          }
+          if (ctx.s.epMode === intent.mode) {
+            showToast(`EP post-grant path is already ${epGrantPathModeTitles[intent.mode]}.`, false);
+            return;
+          }
+          captureUndoSnapshot();
           update((s) => {
             s.epMode = intent.mode;
           });
-          showToast(`EP post-grant path updated.`, true);
+          showToast(`EP post-grant path set to ${epGrantPathModeTitles[intent.mode]}.`, true);
           break;
-        case "toggleEstimate":
+        }
+        case "toggleEstimate": {
+          const cur = intent.target === "attorney" ? ctx.s.attorney : ctx.s.translation;
+          if (cur === intent.enable) {
+            showToast(
+              `${intent.target === "attorney" ? "Attorney" : "Translation"} estimates are already ${intent.enable ? "enabled" : "hidden"}.`,
+              false,
+            );
+            return;
+          }
+          captureUndoSnapshot();
           update((s) => {
             if (intent.target === "attorney") s.attorney = intent.enable;
             else s.translation = intent.enable;
           });
           showToast(intent.label + ".", true);
           break;
+        }
       }
     },
   },
@@ -4656,6 +4959,7 @@ if (moreMenuEl && !document.getElementById("pf-cmdk-open")) {
   cmdkBtn.className = "pf-more-item";
   cmdkBtn.id = "pf-cmdk-open";
   cmdkBtn.setAttribute("role", "menuitem");
+  cmdkBtn.setAttribute("tabindex", "-1");
   cmdkBtn.innerHTML = '<span>Command palette</span><span class="pf-more-meta">&#8984;K</span>';
   cmdkBtn.addEventListener("click", () => {
     closeMoreMenu();
@@ -4669,6 +4973,7 @@ if (moreMenuEl && !document.getElementById("pf-tips-reset")) {
   tipsBtn.className = "pf-more-item";
   tipsBtn.id = "pf-tips-reset";
   tipsBtn.setAttribute("role", "menuitem");
+  tipsBtn.setAttribute("tabindex", "-1");
   tipsBtn.innerHTML = '<span>Show tips again</span><span class="pf-more-meta">9 tips</span>';
   tipsBtn.addEventListener("click", () => {
     closeMoreMenu();
@@ -4680,6 +4985,7 @@ if (moreMenuEl && !document.getElementById("pf-tips-reset")) {
 }
 window.addEventListener("resize", () => syncFloatingToolbarTip());
 document.addEventListener("close", () => syncFloatingToolbarTip(), true);
+window.addEventListener("benchwork:modal-change", () => syncFloatingToolbarTip());
 // Fullscreen mode (modeled on Drivewell Benchwork): native Fullscreen API with CSS viewport-fill fallback.
 function syncViewportMeasurements() {
   const wrap = mainEl.querySelector<HTMLElement>(".pf-tl-canvas-wrap");
@@ -5125,6 +5431,7 @@ window.addEventListener("focus", () => {
         update: (fn) => update(fn),
         download,
         attorneyDefaults: () => ctx.cat.attorneyDefaults as never,
+        openModal: openDialogModal,
       },
       dialog,
       dialogBody,
