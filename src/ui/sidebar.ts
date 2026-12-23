@@ -315,7 +315,9 @@ function dates(ctx: Ctx, forceOpen = false): string {
       help: "Filing date of the first (or this) application filed directly at the offices.",
       on: s.directFiling.on,
       value: s.directFiling.value,
-      extra: s.directFiling.on ? checkbox("sync-priority", s.syncPriority, "Also set as earliest priority date") : "",
+      extra: s.directFiling.on
+        ? `${checkbox("sync-priority", s.syncPriority, "Also set as earliest priority date")}${s.syncPriority ? `<div class="pf-row"><button type="button" class="pf-linkbtn" data-act="provisional-start" title="Uncouple Priority Date and set it 12 months earlier to model an earlier provisional filing">Started with a provisional? Set earlier priority (-12m)</button></div>` : ""}`
+        : "",
     });
   }
   if (pct) {
@@ -334,13 +336,19 @@ function dates(ctx: Ctx, forceOpen = false): string {
   if (hasPreGrant(s)) {
     const synced = s.base === "direct" && s.syncPriority && s.directFiling.on;
     if (synced || s.priority.on) set++;
+    const effPrio = priorityDate(s);
+    const effFil = pct ? pctFilingDate(s) : directFilingDate(s);
+    const hasEarlierProvisional = !synced && Boolean(effPrio && effFil && effPrio < effFil);
     out += dateRow({
       key: "priority",
       title: "Priority Date",
-      help: "Earliest claimed priority date (Paris Convention). Uncheck if this is a first filing with no priority claim.",
+      help: "Earliest provisional or convention priority claim (Paris Convention). Uncheck if this is a first filing with no priority claim.",
       on: s.priority.on,
       value: s.priority.value,
       locked: synced ? "Matches Direct Filing Date" : undefined,
+      extra: hasEarlierProvisional
+        ? `<p class="pf-muted pf-small" data-testid="provisional-term-note">Provisional / earlier priority active: 12m Paris, 16m priority docs, 18m publication, and 30m PCT deadlines count from Priority; 20-year statutory term counts from Non-Provisional / PCT Filing.</p>`
+        : "",
     });
   }
   if (hasPostGrant(s)) {
@@ -444,11 +452,13 @@ function dates(ctx: Ctx, forceOpen = false): string {
     </div>`;
   }
   const unusedDates = offices.filter((o) => !!ctx.filingSources?.[o]?.unusedDateNotice).length;
+  const examReqSet = new Set((cat.examRequestOffices ?? []).map((c) => c.toUpperCase()));
   const overrides = offices.reduce((count, o) => {
     const ownFiling = !promotedSet.has(o) && !!s.officeFiling[o] && isDirectOwn(o);
     const ownPriority = !!s.officePriority[o];
+    const ownExam = !!s.officeExamRequest?.[o];
     const search = s.searchRequested && offersSearchRequest(s, o);
-    return count + (ownFiling ? 1 : 0) + (ownPriority ? 1 : 0) + (search ? 1 : 0);
+    return count + (ownFiling ? 1 : 0) + (ownPriority ? 1 : 0) + (ownExam ? 1 : 0) + (search ? 1 : 0);
   }, 0);
   let officeDatesBlock = "";
   if (offices.length) {
@@ -482,9 +492,14 @@ function dates(ctx: Ctx, forceOpen = false): string {
           const searchRow = offersSearchRequest(s, o)
             ? `<div class="pf-row">${checkbox("search-requested", s.searchRequested, "Search requested before examination (§ 43 PatG)", 'title="Adds the DE search fee and reduces the examination fee. Without it no search fee is due."')}</div>`
             : "";
+          const examActual = s.officeExamRequest?.[o];
+          const examRow = examReqSet.has(o.toUpperCase())
+            ? `<div class="pf-row pf-wrap">${checkbox("office-exam-on", !!examActual, "Actual Exam Requested", `data-v="${esc(o)}" title="Records when examination was actually requested for this office. Replaces the outer statutory cutoff on the timeline, clears the examination-request timing notice, and marks this office’s examination fee as Paid."`)}${examActual ? `<input type="date" class="pf-input" min="1900-01-01" max="2199-12-31" data-act="office-exam-date" aria-label="Actual examination request date for ${esc(o)}" data-v="${esc(o)}" value="${esc(examActual)}"/>` : `<button type="button" class="pf-linkbtn" data-act="exam-at-filing" data-v="${esc(o)}" title="Set actual examination request date to filing date, clear the timing notice, and mark this office’s examination fee as Paid">Requested at filing</button>`}</div>`
+            : "";
           return `<div class="pf-officedates"><div><strong>${esc(o)}</strong> <span class="pf-muted">${esc(officeName(cat, o))}</span>${isPCT ? ' <span class="pf-tag">PCT</span>' : ""}</div>
             ${filingRow}
             <div class="pf-row">${checkbox("office-date-on", !!pri, "Claimed Priority Date", `data-k="priority" data-v="${esc(o)}"`)}${pri ? `<input type="date" class="pf-input" min="1900-01-01" max="2199-12-31" data-act="office-date" data-k="priority" aria-label="Priority date for ${esc(o)}" data-v="${esc(o)}" value="${esc(pri)}"/>` : `<span class="pf-muted pf-small">${globalPrio ? `Same as plan priority: ${esc(prettyDate(globalPrio))}` : "None (no priority)"}</span>`}</div>
+            ${examRow}
             ${searchRow}
           </div>`;
         })

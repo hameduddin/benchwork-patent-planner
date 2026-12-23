@@ -76,6 +76,30 @@
       ],
       "deadlineChanges": [
         {
+          "baselineDate": "2026-06-15",
+          "candidateDate": "2026-07-10",
+          "deltaDays": 25,
+          "milestoneID": "mx.priorityDoc",
+          "office": "MX",
+          "title": "MX Certified Priority Document Cutoff (3m from Filing)"
+        },
+        {
+          "baselineDate": "2026-07-15",
+          "candidateDate": "2026-08-10",
+          "deltaDays": 26,
+          "milestoneID": "us.priorityClaim",
+          "office": "US",
+          "title": "US Priority Claim Addition / Correction Cutoff (later of 16m priority or 4m filing)"
+        },
+        {
+          "baselineDate": "2026-07-15",
+          "candidateDate": "2026-08-10",
+          "deltaDays": 26,
+          "milestoneID": "us.priorityDoc",
+          "office": "US",
+          "title": "US Certified Priority Document Cutoff (later of 16m priority or 4m filing)"
+        },
+        {
           "baselineDate": "2028-03-31",
           "candidateDate": "2028-04-30",
           "deltaDays": 30,

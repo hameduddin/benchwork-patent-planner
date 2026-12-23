@@ -635,7 +635,7 @@ export function buildReviewPacketHTML(
   if (deadlines) body += renderDeadlinesSection(deadlines);
   body += renderInteractiveNotesSection(visibleAnnotations);
   const extra = effectiveNotice ? ` · ${escapeSummaryHTML(effectiveNotice)}` : "";
-  body += `<footer class="packet-footer">\n  Generated offline — Estimate only.${extra}\n</footer>`;
+  body += `<footer class="packet-footer">\n  Generated offline. Estimate only.${extra}\n</footer>`;
 
   return `<!DOCTYPE html>
 <html lang="en">

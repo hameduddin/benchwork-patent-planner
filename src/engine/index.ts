@@ -28,6 +28,7 @@ import type {
 
 export type * from "./types.ts";
 export { computeDeadlines, planFees, knownFeeOffices } from "./service.ts";
+export { officesWithExamRequestDeadline } from "./projectDeadlines.ts";
 export { parseIntentQuery, computeContextualSuggestions } from "./intentParser.ts";
 export type {
   IntentDateKey,

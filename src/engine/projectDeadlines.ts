@@ -88,6 +88,7 @@ export interface DeadlinesInput {
   holidayTable?: DeadlineHolidaysTable;
   officeFilingDates: Record<string, string>;
   officePriorityDates: Record<string, string>;
+  officeExamRequestDates?: Record<string, string>;
   pctFilingDate?: string;
   publicationDate?: string;
   eventDates: Record<string, string>;
@@ -208,7 +209,12 @@ function validateDates(input: DeadlinesInput): void {
   ]) {
     if (d !== undefined && !isDate(d)) throw new FeeError("badDate", d);
   }
-  for (const m of [input.officeFilingDates, input.officePriorityDates, input.eventDates]) {
+  for (const m of [
+    input.officeFilingDates,
+    input.officePriorityDates,
+    input.officeExamRequestDates ?? {},
+    input.eventDates,
+  ]) {
     for (const d of Object.values(m)) if (!isDate(d)) throw new FeeError("badDate", d);
   }
   if (input.filingDate !== undefined && input.grantDate !== undefined && input.grantDate < input.filingDate) {
@@ -726,7 +732,63 @@ function computeStatutoryTermExpiryMilestones(
   return out;
 }
 
-function detectDateAnomaliesForDeadlines(filings: SettledFilings): string[] {
+export function officesWithExamRequestDeadline(table: DeadlineRulesTable): string[] {
+  const out = new Set<string>();
+  for (const rule of table.rules) {
+    if (!rule.enabled || rule.timingNoticeGroup !== "exam_request") continue;
+    for (const o of rule.offices) {
+      if (o !== "ALL") out.add(o.toUpperCase());
+    }
+  }
+  return [...out].sort();
+}
+
+function applyActualExamRequestOverrides(
+  milestones: ProjectMilestone[],
+  input: DeadlinesInput,
+): Map<string, string> {
+  const raw = input.officeExamRequestDates;
+  const statutoryCutoffByOffice = new Map<string, string>();
+  if (!raw || Object.keys(raw).length === 0) return statutoryCutoffByOffice;
+
+  const normalized = new Map<string, string>();
+  for (const [k, v] of Object.entries(raw)) normalized.set(k.toUpperCase(), v);
+
+  const rulesByID = new Map<string, DeadlineRule>();
+  for (const rule of input.deadlineRules.rules) rulesByID.set(rule.id, rule);
+
+  for (const ms of milestones) {
+    const office = ms.office.toUpperCase();
+    const actualDate = normalized.get(office);
+    if (actualDate === undefined) continue;
+    const rule = matchingDeadlineRule(ms, rulesByID);
+    const isExamCutoff =
+      rule !== undefined
+        ? rule.timingNoticeGroup === "exam_request"
+        : ms.id.toLowerCase().includes("examrequest");
+    if (!isExamCutoff) continue;
+
+    const cutoff = ms.date;
+    if (!statutoryCutoffByOffice.has(office)) statutoryCutoffByOffice.set(office, cutoff);
+    ms.date = actualDate;
+    ms.title = `${ms.office} Examination requested (actual)`;
+    ms.detail = `Actual examination request date recorded (${actualDate}; statutory cutoff was ${cutoff}).`;
+    ms.isPastDue = actualDate < input.asOf;
+    ms.daysFromAsOf = daysBetween(input.asOf, actualDate) ?? 0;
+    delete ms.nominalDate;
+    delete ms.holidayAdjustmentNote;
+    delete ms.holidaySourceURL;
+    delete ms.holidaySourceLabel;
+    delete ms.calendarHorizon;
+  }
+  return statutoryCutoffByOffice;
+}
+
+function detectDateAnomaliesForDeadlines(
+  filings: SettledFilings,
+  input?: DeadlinesInput,
+  examCutoffsByOffice?: Map<string, string>,
+): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   const add = (msg: string): void => {
@@ -789,6 +851,25 @@ function detectDateAnomaliesForDeadlines(filings: SettledFilings): string[] {
     }
     if (planGrant !== undefined && f.priorityDate !== undefined && planGrant < f.priorityDate && f.priorityDate !== planPriority) {
       add(`${office}: Grant date (${planGrant}) precedes priority date (${f.priorityDate}).`);
+    }
+  }
+
+  const rawActual = input?.officeExamRequestDates;
+  if (rawActual && Object.keys(rawActual).length > 0) {
+    const normalized = new Map<string, string>();
+    for (const [k, v] of Object.entries(rawActual)) normalized.set(k.toUpperCase(), v);
+    for (const office of filings.offices) {
+      const code = office.toUpperCase();
+      const actual = normalized.get(code);
+      if (actual === undefined) continue;
+      const grant = filings.grantDateFor(office);
+      if (grant !== undefined && actual > grant) {
+        add(`${office}: Actual examination request date (${actual}) is after grant date (${grant}).`);
+      }
+      const cutoff = examCutoffsByOffice?.get(code);
+      if (cutoff !== undefined && actual > cutoff) {
+        add(`${office}: Actual examination request date (${actual}) is past the statutory cutoff (${cutoff}).`);
+      }
     }
   }
 
@@ -903,6 +984,9 @@ function detectTimingNoticesForDeadlines(
   for (const rule of input.deadlineRules.rules) {
     rulesByID.set(rule.id, rule);
   }
+  const actualExamOffices = new Set(
+    Object.keys(input.officeExamRequestDates ?? {}).map((o) => o.toUpperCase()),
+  );
   const milestoneDateByOfficeAndID = new Map<string, string>();
   for (const ms of milestones) {
     const key = `${ms.office}|${ms.id}`;
@@ -923,6 +1007,7 @@ function detectTimingNoticesForDeadlines(
       spec = { anchor: "grant", group: "exam_request" };
     }
     if (!spec) continue;
+    if (spec.group === "exam_request" && actualExamOffices.has(ms.office.toUpperCase())) continue;
 
     const beforeDate = resolveOuterCutoffAnchor(
       spec.anchor,
@@ -1277,6 +1362,8 @@ export function computeProjectDeadlines(input: DeadlinesInput): ProjectDeadlines
     ),
   );
 
+  const examCutoffs = applyActualExamRequestOverrides(milestones, input);
+
   milestones.sort((l, r) => {
     if (l.date !== r.date) return l.date < r.date ? -1 : 1;
     const lc = categoryOrder(l.category);
@@ -1301,7 +1388,7 @@ export function computeProjectDeadlines(input: DeadlinesInput): ProjectDeadlines
     ...(epStrategy?.notes ?? []),
   ];
   const hNotices = holidayNotices(milestones.map((m) => m.calendarHorizon));
-  const anomalies = detectDateAnomaliesForDeadlines(filings);
+  const anomalies = detectDateAnomaliesForDeadlines(filings, input, examCutoffs);
   const timingNotices = detectTimingNoticesForDeadlines(filings, input, milestones);
   const report: ProjectDeadlinesReport = {
     asOf: input.asOf,

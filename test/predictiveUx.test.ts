@@ -515,4 +515,113 @@ test("Exam request cutoffs after expected grant stay in calm Notices (not red er
   ) as unknown as Ctx["plan"];
   const feeHtml = renderFees(ctx);
   assert.match(feeHtml, /pf-paid-toggle" title="Mark as already paid to track sunk costs separately/);
+
+  // Part C: Provisional / earlier priority UX + Actual Exam Requested override clears CA timingNotice
+  ctx.cat.examRequestOffices = ["CA", "DE", "AU", "NZ"];
+  ctx.s.syncPriority = false;
+  ctx.s.priority = { on: true, value: "2025-03-01" };
+  ctx.s.directFiling = { on: true, value: "2026-03-01" };
+  ctx.s.grant = { on: true, value: "2029-03-01" };
+  ctx.s.open.dates = true;
+  ctx.s.open.officeDates = true;
+  const sideHtml = renderSidebar(ctx);
+  assert.match(sideHtml, /data-testid="provisional-term-note"/);
+  assert.match(sideHtml, /20-year statutory term counts from Non-Provisional/);
+  assert.match(sideHtml, /data-act="exam-at-filing" data-v="CA"/);
+
+  const caActualReport = computeDeadlines(
+    {
+      offices: ["CA"],
+      priorityDate: "2025-03-01",
+      filingDate: "2026-03-01",
+      grantDate: "2029-03-01",
+      officeExamRequestDates: { CA: "2026-03-01" },
+      asOf: "2026-04-01",
+    },
+    data,
+  );
+  assert.equal(caActualReport.timingNotices, undefined);
+  assert.equal(caActualReport.dateAnomalies, undefined);
+  const caExamMS = caActualReport.milestones.find((m) => m.id === "ca.examRequest");
+  assert.equal(caExamMS?.date, "2026-03-01");
+  assert.equal(caExamMS?.title, "CA Examination requested (actual)");
+  const caTermMS = caActualReport.milestones.find((m) => m.id === "ca.term.expiry20y");
+  assert.equal(caTermMS?.date, "2046-03-01");
+
+  const caInvalidReport = computeDeadlines(
+    {
+      offices: ["CA"],
+      priorityDate: "2025-03-01",
+      filingDate: "2026-03-01",
+      grantDate: "2029-03-01",
+      officeExamRequestDates: { CA: "2029-06-01" },
+      asOf: "2026-04-01",
+    },
+    data,
+  );
+  assert.match(
+    (caInvalidReport.dateAnomalies ?? []).join(" "),
+    /Actual examination request date \(2029-06-01\) is after grant date \(2029-03-01\)/,
+  );
+
+  // Part A: requirePriorPriority suppresses priorityDoc/priorityClaim on first filings, fires on earlier priority,
+  // and emits calm timingNotices for formalities & priority documents without clobbering gb.searchRequest
+  const firstFilingReport = computeDeadlines(
+    {
+      offices: ["US", "EP", "GB", "DE", "JP", "CN", "IL", "ZA"],
+      priorityDate: "2026-03-01",
+      filingDate: "2026-03-01",
+      grantDate: "2029-03-01",
+      asOf: "2026-04-01",
+    },
+    data,
+  );
+  const leakedFirst = firstFilingReport.milestones.filter(
+    (m) => m.id.includes("priorityDoc") || m.id.includes("priorityClaim"),
+  );
+  assert.deepEqual(leakedFirst, [], "requirePriorPriority must suppress priorityDoc/priorityClaim when priority == filing");
+
+  const withPrioReport = computeDeadlines(
+    {
+      offices: ["US", "EP", "GB", "DE", "IT", "JP", "CN", "IL", "IN", "BR"],
+      priorityDate: "2025-03-01",
+      filingDate: "2026-03-01",
+      grantDate: "2026-06-15",
+      asOf: "2026-04-01",
+    },
+    data,
+  );
+  const msById = new Map(withPrioReport.milestones.map((m) => [m.id, m.date]));
+  assert.equal(msById.get("us.priorityDoc"), "2026-07-01");
+  assert.equal(msById.get("it.priorityDoc"), "2026-09-01");
+  assert.equal(msById.get("cn.priorityDoc"), "2026-07-01");
+  assert.equal(msById.get("il.priorityDoc"), "2027-03-01");
+  assert.equal(msById.get("in.form3.6m"), "2026-09-01");
+  assert.equal(msById.get("br.poa.60d"), "2026-04-30");
+  assert.equal(msById.get("gb.searchRequest"), "2026-05-01");
+  assert.equal(withPrioReport.dateAnomalies, undefined);
+  assert.ok(
+    (withPrioReport.timingNotices ?? []).some((n) => n.group === "priority_document" && n.office === "EP"),
+    "expected EP priority_document timing notice on accelerated grant",
+  );
+  assert.ok(
+    (withPrioReport.timingNotices ?? []).some((n) => n.group === "formalities" && n.office === "IN"),
+    "expected IN formalities timing notice on accelerated grant",
+  );
+
+  // GB actual exam override updates gb.examRequest without touching gb.searchRequest
+  const gbActual = computeDeadlines(
+    {
+      offices: ["GB"],
+      priorityDate: "2025-03-01",
+      filingDate: "2026-03-01",
+      grantDate: "2029-03-01",
+      officeExamRequestDates: { GB: "2026-06-01" },
+      asOf: "2026-04-01",
+    },
+    data,
+  );
+  assert.equal(gbActual.milestones.find((m) => m.id === "gb.searchRequest")?.date, "2026-05-01");
+  assert.equal(gbActual.milestones.find((m) => m.id === "gb.examRequest")?.date, "2026-06-01");
+  assert.equal(gbActual.milestones.find((m) => m.id === "gb.examRequest")?.title, "GB Examination requested (actual)");
 });

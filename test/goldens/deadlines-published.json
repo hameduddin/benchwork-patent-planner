@@ -575,6 +575,24 @@
           "windowStartDate": "2024-01-01"
         },
         {
+          "category": "prosecution",
+          "citation": "EPC Art. 78(2), Rule 38(1)",
+          "clarity": "clear",
+          "date": "2025-02-01",
+          "daysFromAsOf": -677,
+          "detail": "Pay the EPO filing fee and European search fee within 1 month from direct European patent application filing (often paid at filing).",
+          "id": "ep.filingSearchFee.1m",
+          "isHypothetical": false,
+          "isPastDue": true,
+          "manualSource": "EPC Art. 78(2), Rule 38(1)",
+          "office": "EP",
+          "phase": "preGrant",
+          "sourceLabel": "EPC Rule 38",
+          "sourceURL": "https://www.epo.org/en/legal/epc/2020/r38.html",
+          "stage": "firstFiling",
+          "title": "EP Direct Filing & Search Fee Cutoff (1m from Filing)"
+        },
+        {
           "category": "priority",
           "citation": "Paris Convention Art. 4C(1)",
           "clarity": "clear",
@@ -630,6 +648,24 @@
           "sourceURL": "https://www.wipo.int/pct/en/guide/index.html",
           "stage": "firstFiling",
           "title": "Earliest expected or actual publication date"
+        },
+        {
+          "category": "prosecution",
+          "citation": "EPC Art. 81, Rule 60(1)",
+          "clarity": "clear",
+          "date": "2026-05-01",
+          "daysFromAsOf": -223,
+          "detail": "File the designation of inventor at the EPO within 16 months from earliest priority or filing date (and before technical preparations for publication).",
+          "id": "ep.inventorDesignation",
+          "isHypothetical": false,
+          "isPastDue": true,
+          "manualSource": "EPC Art. 81, Rule 60(1)",
+          "office": "EP",
+          "phase": "preGrant",
+          "sourceLabel": "EPC Rule 60",
+          "sourceURL": "https://www.epo.org/en/legal/epc/2020/r60.html",
+          "stage": "firstFiling",
+          "title": "EP Designation of Inventor Cutoff (16m)"
         },
         {
           "ambiguityNote": "Exact Rule 70(1) EPC deadline runs 6 months from publication of the European Search Report (supply event:ep.searchReportPublished when known). The publication estimate counts from EP's own declared priority or, without any priority, its own filing date when one is given (Art. 93(1)(a) EPC).",
@@ -3766,6 +3802,15 @@
           "message": "NZ: Statutory examination request cutoff is 2030-01-01. Examination can be requested anytime up to that cutoff (often at filing); an expected grant on 2028-01-01 assumes examination is requested earlier.",
           "office": "NZ",
           "ruleID": "nz.examRequest"
+        },
+        {
+          "assumedBeforeAnchor": "publication",
+          "assumedBeforeDate": "2026-04-01",
+          "cutoffDate": "2026-05-01",
+          "group": "formalities",
+          "message": "EP: Statutory formalities cutoff is 2026-05-01. This requirement can be completed anytime up to that cutoff; an expected publication on 2026-04-01 assumes completion earlier.",
+          "office": "EP",
+          "ruleID": "ep.inventorDesignation"
         }
       ],
       "unverifiedScheduleWarnings": [

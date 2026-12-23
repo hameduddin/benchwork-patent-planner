@@ -317,7 +317,7 @@ export function adjustDeadline(
   if (rollBackward) {
     reason = `Adjusted backward from ${date} (${reasonBody}; pre-cutoff must precede non-working day)`;
   } else if (calendar.distinguishesFromOfficeClosure && skippedHolidays.length > 0) {
-    reason = `Adjusted from ${date} (${reasonBody} — ${calendar.office} prescribed day)`;
+    reason = `Adjusted from ${date}; ${reasonBody}; ${calendar.office} prescribed day`;
   } else {
     reason = `Adjusted from ${date} (${reasonBody})`;
   }

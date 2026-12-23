@@ -150,6 +150,7 @@ export interface State {
   adjustHolidays: boolean;
   officeFiling: Record<string, string>;
   officePriority: Record<string, string>;
+  officeExamRequest?: Record<string, string>;
   searchRequested: boolean;
   epMode: EPMode;
   epStates: string[];
@@ -213,6 +214,7 @@ export function defaultState(): State {
     adjustHolidays: false,
     officeFiling: {},
     officePriority: {},
+    officeExamRequest: {},
     searchRequested: false,
     epMode: "undecided",
     epStates: ["DE", "FR", "GB"],
@@ -553,6 +555,7 @@ export function migrateSavedState(
     grant: dateField(saved.grant, base.grant),
     officeFiling: sanitizeOfficeDates(saved.officeFiling),
     officePriority: sanitizeOfficeDates(saved.officePriority),
+    officeExamRequest: sanitizeOfficeDates(saved.officeExamRequest),
     attorney: typeof saved.attorney === "boolean" ? saved.attorney : base.attorney,
     translation: typeof saved.translation === "boolean" ? saved.translation : base.translation,
     attorneyOverrides:
@@ -602,7 +605,11 @@ export function isMeaningfullyCustomized(s: State, base: State = defaultState())
   if (Object.keys(s.manualRates).length > 0) return true;
   if (Object.keys(s.attorneyOverrides).length > 0 || Object.keys(s.translationOverrides).length > 0) return true;
   if (Object.keys(s.entityOverrides).length > 0 || Object.keys(s.officeRoutes).length > 0) return true;
-  if (Object.keys(s.officeFiling).length > 0 || Object.keys(s.officePriority).length > 0) return true;
+  if (
+    Object.keys(s.officeFiling).length > 0 ||
+    Object.keys(s.officePriority).length > 0 ||
+    Object.keys(s.officeExamRequest ?? {}).length > 0
+  ) return true;
   if (s.excluded.length > 0 || (s.paidLines?.length ?? 0) > 0 || s.muted.length > 0) return true;
   if (s.offices.join(",") !== base.offices.join(",")) return true;
   if (s.epStates.join(",") !== base.epStates.join(",")) return true;
@@ -747,6 +754,9 @@ export function stateToPlanBundle(
       grantDate: safeOptDate(grantDate(s)),
       officeFilingDates: safeOfficeDateMap(s.officeFiling),
       officePriorityDates: safeOfficeDateMap(s.officePriority),
+      ...(Object.keys(safeOfficeDateMap(s.officeExamRequest ?? {})).length > 0
+        ? { officeExamRequestDates: safeOfficeDateMap(s.officeExamRequest ?? {}) }
+        : {}),
       includeAttorneyFees: s.attorney,
       includeTranslationFees: s.translation,
       attorneyOverrides: safeAttorneyOverrides,
@@ -901,6 +911,7 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
   next.grant = { on: Boolean(inp.grantDate), value: inp.grantDate ?? inactiveVal("grant", next.grant.value) };
   next.officeFiling = { ...(inp.officeFilingDates ?? {}) };
   next.officePriority = { ...(inp.officePriorityDates ?? {}) };
+  next.officeExamRequest = { ...(inp.officeExamRequestDates ?? {}) };
   next.attorney = Boolean(inp.includeAttorneyFees);
   next.translation = Boolean(inp.includeTranslationFees);
   next.attorneyOverrides = { ...(inp.attorneyOverrides ?? {}) };
@@ -1394,6 +1405,9 @@ export function deadlineParams(s: State, asOf: string, fxRates: Record<string, F
     adjustForHolidays: s.adjustHolidays,
     officeFilingDates: officeDates(s, s.officeFiling),
     officePriorityDates: officeDates(s, s.officePriority),
+    ...(Object.keys(officeDates(s, s.officeExamRequest ?? {})).length > 0
+      ? { officeExamRequestDates: officeDates(s, s.officeExamRequest ?? {}) }
+      : {}),
     eventDates: {},
     officeRoutes: officeRoutesMap(s),
     claimCount: Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(500, Math.floor(Number(s.claims)))) : 0,

@@ -250,6 +250,17 @@ function adjustForHolidays(
   return adjustDeadline(nominal, targetOffice, rule.category === "renewal", back, ctx.holidayTable);
 }
 
+function satisfiesDateGuards(rule: DeadlineRule, targetOffice: string, ctx: DeadlineRuleContext): boolean {
+  if (!hold(rule.requireDates, rule.forbidDates, targetOffice, ctx)) return false;
+  if (rule.requirePriorPriority === true) {
+    const filingKey = rule.route === "pctNationalPhase" ? "pctFiling" : "filing";
+    const prio = resolveDateKey("priority", targetOffice, ctx);
+    const fil = resolveDateKey(filingKey, targetOffice, ctx);
+    if (prio === undefined || fil === undefined || !(prio < fil)) return false;
+  }
+  return true;
+}
+
 function evaluatePerOffice(
   rule: DeadlineRule,
   offices: string[],
@@ -261,7 +272,7 @@ function evaluatePerOffice(
   for (const office of offices) {
     if (rule.excludeOffices.includes(office)) continue;
     if (!matchesRoute(rule.route, office, offices, rule.excludeOffices, ctx.filings)) continue;
-    if (!hold(rule.requireDates, rule.forbidDates, office, ctx)) continue;
+    if (!satisfiesDateGuards(rule, office, ctx)) continue;
     const own = evaluateTerms(rule, office, ctx, results, ownResults);
     if (!own) continue;
     const adj = adjustForHolidays(own.nominal, rule, office, offices, ctx);
@@ -294,7 +305,7 @@ export function evaluateDeadlineRules(
 
     for (const targetOffice of targets) {
       if (!matchesRoute(rule.route, targetOffice, offices, rule.excludeOffices, ctx.filings)) continue;
-      if (!hold(rule.requireDates, rule.forbidDates, targetOffice, ctx)) continue;
+      if (!satisfiesDateGuards(rule, targetOffice, ctx)) continue;
       const evaluated = evaluateTerms(rule, targetOffice, ctx, results, ownResults);
       if (!evaluated) continue;
       const nominal = evaluated.nominal;
@@ -331,7 +342,7 @@ export function evaluateDeadlineRules(
             relationText = passed ? "on or before" : "after";
           }
           const statusTag = passed ? "OK" : "OUTSIDE WINDOW";
-          detail += ` [Compliance: ${statusTag} — ${rule.checkDate} (${checkActual}) is ${relationText} ${effectiveDate}.]`;
+          detail += ` [Compliance: ${statusTag}. ${rule.checkDate} ${checkActual} is ${relationText} ${effectiveDate}.]`;
         }
       }
 

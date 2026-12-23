@@ -154,7 +154,7 @@ function buildDescription(m: MilestoneItem, includeDisclaimer: boolean): string 
   if (m.sourceURL && m.sourceURL.length > 0) parts.push(`Reference: ${m.sourceURL}`);
   if (includeDisclaimer) {
     parts.push(
-      "Estimate only — not legal advice. Confirm all dates against official patent office schedules and rules before acting.",
+      "Estimate only; not legal advice. Confirm all dates against official patent office schedules and rules before acting.",
     );
   }
   return parts.join("\n");

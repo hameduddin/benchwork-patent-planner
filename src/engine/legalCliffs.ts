@@ -345,7 +345,7 @@ function detectNoveltyCliffs(
             ? "no standalone grace period"
             : `${rule.months}m narrow exceptions only; general self-disclosure is not protected`;
         const summary = candBarred
-          ? `${rule.office}: Disclosure precedes effective filing date — strict novelty bar applies (${scopeNote}).`
+          ? `${rule.office}: Disclosure precedes effective filing date; strict novelty bar applies. ${scopeNote}.`
           : `${rule.office}: Disclosure no longer precedes effective filing date — strict novelty bar cleared.`;
         out.push(
           makeCrossing(

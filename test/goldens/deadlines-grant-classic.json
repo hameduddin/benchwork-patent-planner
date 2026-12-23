@@ -408,6 +408,24 @@
           "windowStartDate": "2022-03-03"
         },
         {
+          "category": "prosecution",
+          "citation": "EPC Art. 78(2), Rule 38(1)",
+          "clarity": "clear",
+          "date": "2023-04-03",
+          "daysFromAsOf": -1347,
+          "detail": "Pay the EPO filing fee and European search fee within 1 month from direct European patent application filing (often paid at filing).",
+          "id": "ep.filingSearchFee.1m",
+          "isHypothetical": false,
+          "isPastDue": true,
+          "manualSource": "EPC Art. 78(2), Rule 38(1)",
+          "office": "EP",
+          "phase": "preGrant",
+          "sourceLabel": "EPC Rule 38",
+          "sourceURL": "https://www.epo.org/en/legal/epc/2020/r38.html",
+          "stage": "firstFiling",
+          "title": "EP Direct Filing & Search Fee Cutoff (1m from Filing)"
+        },
+        {
           "category": "priority",
           "citation": "Paris Convention Art. 4C(1)",
           "clarity": "clear",
@@ -426,6 +444,24 @@
           "title": "Paris Convention 12-month priority deadline",
           "windowEndDate": "2024-03-03",
           "windowStartDate": "2023-03-03"
+        },
+        {
+          "category": "prosecution",
+          "citation": "EPC Art. 81, Rule 60(1)",
+          "clarity": "clear",
+          "date": "2024-07-03",
+          "daysFromAsOf": -890,
+          "detail": "File the designation of inventor at the EPO within 16 months from earliest priority or filing date (and before technical preparations for publication).",
+          "id": "ep.inventorDesignation",
+          "isHypothetical": false,
+          "isPastDue": true,
+          "manualSource": "EPC Art. 81, Rule 60(1)",
+          "office": "EP",
+          "phase": "preGrant",
+          "sourceLabel": "EPC Rule 60",
+          "sourceURL": "https://www.epo.org/en/legal/epc/2020/r60.html",
+          "stage": "firstFiling",
+          "title": "EP Designation of Inventor Cutoff (16m)"
         },
         {
           "ambiguityNote": "Assumes no earlier public disclosure or intervening third-party prior art, and does not account for secret prior art (e.g. EPC Art. 54(3) / s. 102(a)(2) / CA s. 28.2(1)(c)) from co-pending earlier filings.",

@@ -42,7 +42,7 @@
           "office": "CN",
           "severity": "critical",
           "sourceURL": "https://www.wipo.int/scp/en/national_laws/grace_period.pdf",
-          "summary": "CN: Disclosure precedes effective filing date — strict novelty bar applies (6m narrow exceptions only; general self-disclosure is not protected).",
+          "summary": "CN: Disclosure precedes effective filing date; strict novelty bar applies. 6m narrow exceptions only; general self-disclosure is not protected.",
           "toDate": "2026-08-01"
         },
         {
@@ -56,7 +56,7 @@
           "office": "EP",
           "severity": "critical",
           "sourceURL": "https://www.wipo.int/scp/en/national_laws/grace_period.pdf",
-          "summary": "EP: Disclosure precedes effective filing date — strict novelty bar applies (6m narrow exceptions only; general self-disclosure is not protected).",
+          "summary": "EP: Disclosure precedes effective filing date; strict novelty bar applies. 6m narrow exceptions only; general self-disclosure is not protected.",
           "toDate": "2026-08-01"
         },
         {
@@ -124,6 +124,22 @@
           "milestoneID": "us.grace.lookback",
           "office": "US",
           "title": "US 12-month grace period lookback cutoff (from effective filing)"
+        },
+        {
+          "baselineDate": "2025-06-01",
+          "candidateDate": "2026-09-01",
+          "deltaDays": 457,
+          "milestoneID": "ep.filingSearchFee.1m",
+          "office": "EP",
+          "title": "EP Direct Filing & Search Fee Cutoff (1m from Filing)"
+        },
+        {
+          "baselineDate": "2026-09-01",
+          "candidateDate": "2027-12-01",
+          "deltaDays": 456,
+          "milestoneID": "ep.inventorDesignation",
+          "office": "EP",
+          "title": "EP Designation of Inventor Cutoff (16m)"
         },
         {
           "baselineDate": "2026-11-01",

@@ -514,6 +514,7 @@ export interface DeadlineRule {
   spanFromAnchor: boolean;
   outerCutoffBefore?: string;
   timingNoticeGroup?: DeadlineTimingNoticeGroup;
+  requirePriorPriority?: boolean;
 }
 
 export interface DeadlineRulesTable {
@@ -899,6 +900,7 @@ export interface ProjectDeadlinesParams {
   adjustForHolidays?: boolean;
   officeFilingDates?: Record<string, string>;
   officePriorityDates?: Record<string, string>;
+  officeExamRequestDates?: Record<string, string>;
   pctFilingDate?: string;
   publicationDate?: string;
   eventDates?: Record<string, string>;

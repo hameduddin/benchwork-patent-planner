@@ -228,7 +228,12 @@ function checkDataFiles(opts) {
   ]);
   const ruleIDs = new Set((dlRules.rules ?? []).map((r) => r.id));
   let outerCutoffCount = 0;
+  let priorPriorityCount = 0;
   for (const r of dlRules.rules ?? []) {
+    if (r.requirePriorPriority !== undefined && typeof r.requirePriorPriority !== "boolean") {
+      fail(`deadline-rules.json rule '${r.id}' has non-boolean requirePriorPriority`);
+    }
+    if (r.requirePriorPriority === true) priorPriorityCount++;
     const hasAnchor = typeof r.outerCutoffBefore === "string" && r.outerCutoffBefore.length > 0;
     const hasGroup = typeof r.timingNoticeGroup === "string" && r.timingNoticeGroup.length > 0;
     if (hasAnchor !== hasGroup) {
@@ -249,10 +254,12 @@ function checkDataFiles(opts) {
       }
     }
   }
-  if (outerCutoffCount < 30) {
-    fail(`deadline-rules.json expected >= 30 rules with outerCutoffBefore/timingNoticeGroup, got ${outerCutoffCount}`);
+  if (outerCutoffCount < 130) {
+    fail(`deadline-rules.json expected >= 130 rules with outerCutoffBefore/timingNoticeGroup, got ${outerCutoffCount}`);
   }
-  info(`deadline-rules.json: ${dlRules.rules.length} rules (${outerCutoffCount} with outerCutoffBefore timing notices)`);
+  info(
+    `deadline-rules.json: ${dlRules.rules.length} rules (${outerCutoffCount} with outerCutoffBefore timing notices, ${priorPriorityCount} requirePriorPriority)`,
+  );
 }
 
 function runNpm(scriptName) {

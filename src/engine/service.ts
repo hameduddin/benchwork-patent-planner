@@ -70,6 +70,7 @@ export function computeDeadlines(params: ProjectDeadlinesParams, data: EngineDat
     holidayTable: adjust ? data.deadlineHolidays : undefined,
     officeFilingDates: params.officeFilingDates ?? {},
     officePriorityDates: params.officePriorityDates ?? {},
+    officeExamRequestDates: params.officeExamRequestDates ?? {},
     pctFilingDate: params.pctFilingDate,
     publicationDate: params.publicationDate,
     eventDates: params.eventDates ?? {},

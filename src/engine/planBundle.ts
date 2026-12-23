@@ -93,6 +93,7 @@ export interface PlanInputsSnapshot {
   grantDate?: string;
   officeFilingDates: Record<string, string>;
   officePriorityDates: Record<string, string>;
+  officeExamRequestDates?: Record<string, string>;
   includeAttorneyFees: boolean;
   includeTranslationFees: boolean;
   attorneyOverrides: Record<string, AttorneyFeeOverride>;

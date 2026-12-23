@@ -29,6 +29,7 @@ import {
   formatScenarioComparisonMarkdown,
   isValidAnnotationAnchor,
   loadEngineData,
+  officesWithExamRequestDeadline,
   parseMajorToMinor,
   parsePerWordRateToMinorPer1000,
   planFees,
@@ -98,6 +99,7 @@ import {
   loadStateWithStatus,
   nationalOffices,
   pctActive,
+  pctFilingDate,
   planParams,
   priorityDate,
   reconcileEPStatesWithOffices,
@@ -428,7 +430,7 @@ function getJSON(path: string): Promise<unknown> {
 }
 
 async function buildCatalog(): Promise<Catalog> {
-  const [sourcesT, offices, isaT, graceT, attyT, officialRefs, presets, mapCoverage, meta] = (await Promise.all([
+  const [sourcesT, offices, isaT, graceT, attyT, officialRefs, presets, mapCoverage, deadlineRulesT, meta] = (await Promise.all([
     getJSON("tables/fee-sources.json"),
     getJSON("offices.json"),
     getJSON("tables/isa-by-ro.json"),
@@ -437,6 +439,7 @@ async function buildCatalog(): Promise<Catalog> {
     getJSON("tables/official-references.json"),
     getJSON("tables/presets.json"),
     getJSON("tables/map-coverage.json"),
+    getJSON("tables/deadline-rules.json").catch(() => ({ rules: [] })),
     getJSON("meta.json").catch(() => ({})),
   ])) as [
     { asOf: string; sources: FeeSourceEntry[] },
@@ -447,6 +450,7 @@ async function buildCatalog(): Promise<Catalog> {
     OfficialReferencesTable,
     PresetsTable,
     MapCoverageTable,
+    import("../engine/types.ts").DeadlineRulesTable,
     { exportedAt?: string },
   ];
   const sources: Record<string, FeeSourceEntry> = {};
@@ -495,6 +499,7 @@ async function buildCatalog(): Promise<Catalog> {
     graceRules: graceT.rules,
     entities,
     attorneyDefaults,
+    examRequestOffices: officesWithExamRequestDeadline(deadlineRulesT),
     dataAsOf: (meta.exportedAt ?? sourcesT.asOf ?? "").slice(0, 10),
   };
 }
@@ -2856,6 +2861,16 @@ function act(el: HTMLElement, ev: Event) {
         s.syncPriority = input.checked;
         syncLinkedDates(s);
       });
+    case "provisional-start":
+      return update((s) => {
+        s.syncPriority = false;
+        const f = directFilingDate(s) ?? filingDate(s) ?? ctx.asOf;
+        const prevPrio = s.priority.on && isDate(s.priority.value) && s.priority.value < f ? s.priority.value : addMonths(f, -12);
+        s.priority = { on: true, value: prevPrio };
+        s.open.datesCustomized = true;
+        setFixedDateSpec(s, "priority", true, prevPrio);
+        syncLinkedDates(s);
+      });
     case "grant-default":
       return update((s) => {
         const f = filingDate(s) ?? ctx.asOf;
@@ -2918,6 +2933,50 @@ function act(el: HTMLElement, ev: Event) {
     case "clear-office-filing":
       return update((s) => {
         delete s.officeFiling[v];
+      });
+    case "office-exam-on":
+      return update((s) => {
+        s.officeExamRequest = { ...(s.officeExamRequest ?? {}) };
+        if (input.checked) {
+          const fil = s.officeFiling[v] ?? (routeFor(s, v) === "pctNationalPhase" ? pctFilingDate(s) : directFilingDate(s)) ?? filingDate(s) ?? ctx.asOf;
+          s.officeExamRequest[v] = fil;
+          const paid = new Set(s.paidLines ?? []);
+          for (const line of ctx.plan?.lines ?? []) {
+            if (line.included && line.office.toUpperCase() === v.toUpperCase() && line.stage === "examination") {
+              paid.add(line.id);
+            }
+          }
+          s.paidLines = [...paid];
+        } else {
+          delete s.officeExamRequest[v];
+        }
+      });
+    case "office-exam-date": {
+      const prev = ctx.s.officeExamRequest?.[v];
+      const rawVal = input.value.trim();
+      const bad = Boolean(input.validity?.badInput) || (rawVal.length > 0 && !isPlausibleDate(rawVal));
+      if (bad) {
+        cancelDeferredRender();
+        if (prev && isPlausibleDate(prev)) input.value = prev;
+        flash(input.closest(".pf-officedates") ?? input, "Enter a valid date with a year between 1900 and 2199.");
+        return;
+      }
+      if (!rawVal || rawVal === prev) return;
+      return update((s) => {
+        s.officeExamRequest = { ...(s.officeExamRequest ?? {}), [v]: rawVal };
+      }, { deferRender: true });
+    }
+    case "exam-at-filing":
+      return update((s) => {
+        const fil = s.officeFiling[v] ?? (routeFor(s, v) === "pctNationalPhase" ? pctFilingDate(s) : directFilingDate(s)) ?? filingDate(s) ?? ctx.asOf;
+        s.officeExamRequest = { ...(s.officeExamRequest ?? {}), [v]: fil };
+        const paid = new Set(s.paidLines ?? []);
+        for (const line of ctx.plan?.lines ?? []) {
+          if (line.included && line.office.toUpperCase() === v.toUpperCase() && line.stage === "examination") {
+            paid.add(line.id);
+          }
+        }
+        s.paidLines = [...paid];
       });
     case "search-requested":
       return update((s) => {

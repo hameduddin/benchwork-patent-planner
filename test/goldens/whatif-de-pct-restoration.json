@@ -90,6 +90,22 @@
       ],
       "deadlineChanges": [
         {
+          "baselineDate": "2026-02-10",
+          "candidateDate": "2026-02-28",
+          "deltaDays": 18,
+          "milestoneID": "pct.fees.1m",
+          "office": "ALL",
+          "title": "PCT International Filing, Search & Transmittal Fees Cutoff (1m from PCT Filing)"
+        },
+        {
+          "baselineDate": "2026-05-15",
+          "candidateDate": "2026-05-30",
+          "deltaDays": 15,
+          "milestoneID": "pct.priorityClaim",
+          "office": "ALL",
+          "title": "PCT Priority Claim Addition / Correction Cutoff (later of 16m priority or 4m PCT filing)"
+        },
+        {
           "baselineDate": "2033-01-10",
           "candidateDate": "2033-01-30",
           "deltaDays": 20,

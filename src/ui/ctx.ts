@@ -28,6 +28,8 @@ export interface Catalog {
   /** Entity tiers each office's fee schedule prices. */
   entities: Record<string, string[]>;
   attorneyDefaults: Record<string, { currency: string; translationCurrency: string; translationRatePer1000Words: number; firstFiling: number; nationalPhase: number; examination: number; grant: number; maintenancePerYear: number }>;
+  /** Offices that have a statutory examination-request outer-cutoff rule in deadline-rules.json. */
+  examRequestOffices?: string[];
   dataAsOf: string;
 }
 
