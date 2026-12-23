@@ -519,7 +519,7 @@ function parseCLIInternal(
   const repeatable = new Set(
     kind === "plan"
       ? [...COMMON_REPEATABLE, "--attorney-override", "--translation-rate"]
-      : COMMON_REPEATABLE,
+      : [...COMMON_REPEATABLE, "--event"],
   );
   const flags = new Set(
     kind === "plan"
@@ -608,6 +608,19 @@ function parseCLIInternal(
     }
     const fxTo = v["--fx-to"]?.toUpperCase();
     const fxRates = resolveFXRates(v["--fx-rate"], fxTo ?? "CAD", asOf, prefix);
+    const eventDates: Record<string, string> = {};
+    for (const raw of parsed.repeated["--event"] ?? []) {
+      for (const item of splitCSV(raw)) {
+        const eq = item.indexOf("=");
+        if (eq <= 0 || eq === item.length - 1) {
+          throw new CLIUsageError(`${prefix}: invalid --event '${item}' (use KEY=YYYY-MM-DD)`);
+        }
+        const k = item.slice(0, eq).trim();
+        const val = item.slice(eq + 1).trim();
+        if (!k || !val) throw new CLIUsageError(`${prefix}: invalid --event '${item}' (use KEY=YYYY-MM-DD)`);
+        eventDates[k] = val;
+      }
+    }
     return {
       params: {
         offices,
@@ -623,6 +636,7 @@ function parseCLIInternal(
         epGrantPath: epPath,
         asOf,
         targetCurrency: fxTo,
+        eventDates: Object.keys(eventDates).length > 0 ? eventDates : undefined,
         fxRates,
         adjustForHolidays: parsed.flags.has("--adjust-holidays"),
         officeFilingDates: maps.officeFilingDates,

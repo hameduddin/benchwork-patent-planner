@@ -1,4 +1,6 @@
 import type {
+  DeadlineEventType,
+  DeadlineHolidaysTable,
   EPMembershipData,
   EPPathGuidanceResult,
   EPRouteOptionEstimate,
@@ -30,6 +32,10 @@ export interface Catalog {
   attorneyDefaults: Record<string, { currency: string; translationCurrency: string; translationRatePer1000Words: number; firstFiling: number; nationalPhase: number; examination: number; grant: number; maintenancePerYear: number }>;
   /** Offices that have a statutory examination-request outer-cutoff rule in deadline-rules.json. */
   examRequestOffices?: string[];
+  /** Catalog of optional prosecution events (Part B) from deadline-rules.json. */
+  eventTypes?: DeadlineEventType[];
+  /** Holiday calendar table used for intermediate extension-ladder holiday adjustments. */
+  holidayTable?: DeadlineHolidaysTable;
   dataAsOf: string;
 }
 
@@ -115,6 +121,10 @@ export interface Ctx {
   dataLoadWarnings?: string[];
   /** Custom marker ID currently loaded into the inline marker form for editing (N30). */
   editingMarkerId?: string;
+  /** Transient draft state for the Prosecution Event popover (Part B). */
+  eventDraftKey?: string;
+  eventDraftDate?: string;
+  eventFilterOffice?: string;
   /** Inline feedback notices for sidebar inputs (e.g. claims cap or independent adjustment). */
   inputNotices?: Record<string, string>;
   /** Non-destructive notice shown if the signed access pass expires mid-session (T26). */

@@ -19,6 +19,7 @@ import {
   fromTimelineMilestoneID,
   isoFromEpochDays,
   pannedOffsetDays,
+  shortEventLabel,
   timelineMilestoneID,
   timelineRGBToCSS,
   xForDayInLayout,
@@ -41,6 +42,7 @@ import {
 import { officeLabel, officeName, type Ctx } from "./ctx.ts";
 import { isDate, prettyDate, relativeLabel } from "./dates.ts";
 import type { Item } from "./deadlines.ts";
+import { renderExtensionLadderStepper } from "./eventsPopover.ts";
 import { esc, escUi, link, seg } from "./html.ts";
 import { filingDate, grantDate, pctActive, priorityDate, type State } from "./state.ts";
 import { renderQuickTipIfActive } from "./tips.ts";
@@ -458,7 +460,49 @@ export function buildTimelineRenderParts(
     itemById.set(toLayoutMilestone(item).id, item);
   }
 
-  const lm = effectiveItems.map(toLayoutMilestone);
+  // Part B: Collapse paired (initial, max) extension-ladder milestones onto ONE single timeline lane
+  // spanning [triggerEventDate -> initialDate -> maxDate] so the base and extension wall share one bar.
+  const ladderBuckets = new Map<string, { initial?: Item; max?: Item }>();
+  for (const item of effectiveItems) {
+    const grp = item.m?.ladderGroup;
+    const tier = item.m?.ladderTier;
+    if (!grp || !tier) continue;
+    const key = `${item.office}|${grp}`;
+    const bucket = ladderBuckets.get(key) ?? {};
+    if (tier === "initial") bucket.initial = item;
+    else if (tier === "max") bucket.max = item;
+    ladderBuckets.set(key, bucket);
+  }
+  const pairedMaxByInitialId = new Map<string, { maxItem: Item; triggerDate?: string; triggerEventKey?: string }>();
+  const suppressedMaxIds = new Set<string>();
+  for (const pair of ladderBuckets.values()) {
+    if (pair.initial && pair.max) {
+      const evKey = pair.initial.m?.triggerEventKey ?? pair.max.m?.triggerEventKey;
+      const evDate = evKey ? s.eventDates?.[evKey] : undefined;
+      pairedMaxByInitialId.set(pair.initial.id, {
+        maxItem: pair.max,
+        triggerDate: evDate && isDate(evDate) ? evDate : undefined,
+        triggerEventKey: evKey,
+      });
+      suppressedMaxIds.add(pair.max.id);
+    }
+  }
+
+  const lm = effectiveItems
+    .filter((it) => !suppressedMaxIds.has(it.id))
+    .map((it) => {
+      const m = toLayoutMilestone(it);
+      const pair = pairedMaxByInitialId.get(it.id);
+      if (pair) {
+        const start = pair.triggerDate && pair.triggerDate <= it.date ? pair.triggerDate : it.date;
+        return {
+          ...m,
+          windowStartDate: start,
+          windowEndDate: pair.maxItem.date,
+        };
+      }
+      return m;
+    });
   const userMilestones = lm.filter((m) => m.categoryKey === "userDate");
   const trackMilestones = lm.filter((m) => m.categoryKey !== "userDate");
   const anchor = effectiveItems[0].date;
@@ -688,6 +732,10 @@ export function buildTimelineRenderParts(
     );
   }
 
+  const pinnedItem = s.open.tlPinned ? itemById.get(String(s.open.tlPinned)) : undefined;
+  // WCAG AA causal focus dimming: when an event-driven milestone is pinned, dim unrelated items to 0.62 (never below 0.62).
+  const focusedEventKey = pinnedItem?.m?.triggerEventKey;
+
   // 3. Track lanes & milestones (drawn BEFORE user-date handles & tooltips so handles always stay on top)
   for (const tl of renderedTracks) {
     const color = timelineRGBToCSS(tl.track.rgb);
@@ -718,6 +766,9 @@ export function buildTimelineRenderParts(
         category: item.milestone.categoryKey,
       });
       const noteInfo = summarizeAnnotationsForAnchor(s.annotations, itemAnchor);
+      const itemEvKey = origItem?.m?.triggerEventKey;
+      const causalDim = Boolean(focusedEventKey && itemEvKey !== focusedEventKey);
+      const dimAttr = causalDim ? ` opacity="0.62"` : "";
 
       // Ghost baseline for dragged custom marker
       if (isCustom && origItem && whatIf?.markerDrafts[item.id] && origItem.date !== item.milestone.date) {
@@ -734,12 +785,47 @@ export function buildTimelineRenderParts(
         }
       }
 
+      // Part B: Single-Lane Segmented Extension Ladder bar ([⚑ Event]━━ Base ━━|╌╌ Ext ╌╌[Hard Wall])
+      const ladderPair = pairedMaxByInitialId.get(item.id);
+      if (ladderPair && origItem) {
+        const maxItem = ladderPair.maxItem;
+        const baseX = projectEpoch(origItem.date) ?? item.x;
+        const rawMaxX = projectEpoch(maxItem.date) ?? item.endX ?? baseX + 44;
+        const wallX = Math.max(baseX + 16, rawMaxX);
+        const evX = ladderPair.triggerDate ? (projectEpoch(ladderPair.triggerDate) ?? baseX) : baseX;
+        const baseStartX = evX < baseX - 8 ? evX : baseX - 14;
+        const baseW = Math.max(14, baseX - baseStartX);
+        const extW = Math.max(14, wallX - baseX);
+        const pinnedMax = s.open.tlPinned === maxItem.id;
+        const evShort = ladderPair.triggerEventKey
+          ? shortEventLabel(ladderPair.triggerEventKey, ctx.cat.eventTypes ?? [])
+          : `${origItem.office} Action`;
+        const barFill = accessibleBarFill(tl.track.rgb);
+        const labelX = wallX + 8;
+        svgParts.push(
+          `<g class="pf-tl-ladder-group${causalDim ? " causal-dim" : ""}" data-testid="timeline-extension-ladder" data-ladder-group="${esc(origItem.m?.ladderGroup ?? "")}"${dimAttr}>
+            ${evX < baseX - 6 ? `<circle cx="${evX.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.2"/><title>⚑ ${esc(evShort)}: ${esc(ladderPair.triggerDate ?? "")}</title>` : ""}
+            <g class="pf-tl-item pf-tl-ladder-base${pinned ? " pinned" : ""}" data-act="tl-pin" data-v="${pinned ? "" : esc(origItem.id)}" data-item-id="${esc(origItem.id)}" tabindex="0" role="button" aria-label="${escUi(`${origItem.date} · ${origItem.title}`)}">
+              <rect x="${baseStartX.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="${baseW.toFixed(1)}" height="14" rx="4" fill="${barFill}"/>
+              <title>Base: ${esc(origItem.date)} · ${escUi(origItem.title)}</title>
+            </g>
+            <g class="pf-tl-item pf-tl-ladder-ext${pinnedMax ? " pinned" : ""}" data-act="tl-pin" data-v="${pinnedMax ? "" : esc(maxItem.id)}" data-item-id="${esc(maxItem.id)}" tabindex="0" role="button" aria-label="${escUi(`${maxItem.date} · ${maxItem.title}`)}">
+              <rect x="${baseX.toFixed(1)}" y="${(y - 6).toFixed(1)}" width="${extW.toFixed(1)}" height="12" rx="3" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="1.4" stroke-dasharray="4 3"/>
+              <rect x="${(wallX - 2.5).toFixed(1)}" y="${(y - 9).toFixed(1)}" width="5" height="18" rx="1.5" fill="var(--intent-cliff)"/>
+              <title>Hard Wall: ${esc(maxItem.date)} · ${escUi(maxItem.title)}</title>
+            </g>
+            <text x="${labelX.toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text">⚑ ${escUi(`${evShort} · Base ${origItem.date.slice(5)} → Wall ${maxItem.date.slice(5)}`)}</text>
+          </g>`,
+        );
+        continue;
+      }
+
       if (item.spanWidth !== undefined && item.endX !== undefined) {
         const labelX = item.labelInsideBar ? item.x + 6 : item.endX + 6;
         const badgeX = item.endX + (item.labelInsideBar ? 6 : 6 + (item.barLabel ?? item.shortTitle).length * 6.4 + 8);
         const barFill = item.labelInsideBar ? accessibleBarFill(tl.track.rgb) : color;
         svgParts.push(
-          `<g class="pf-tl-item${isCustom ? " draggable" : ""}${isDraggingMarker ? " dragging" : ""}${pinned ? " pinned" : ""}" data-act="tl-pin" data-v="${pinned ? "" : esc(item.id)}" data-item-id="${esc(item.id)}"${dragAttr}${a11yAttr}>
+          `<g class="pf-tl-item${isCustom ? " draggable" : ""}${isDraggingMarker ? " dragging" : ""}${pinned ? " pinned" : ""}" data-act="tl-pin" data-v="${pinned ? "" : esc(item.id)}" data-item-id="${esc(item.id)}"${dragAttr}${a11yAttr}${dimAttr}>
             ${isCustom ? `<rect x="${(item.x - 4).toFixed(1)}" y="${(y - 12).toFixed(1)}" width="${(item.spanWidth + 16).toFixed(1)}" height="24" fill="transparent"/>` : ""}
             <rect x="${item.x.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="${item.spanWidth.toFixed(1)}" height="14" rx="4" fill="${barFill}" opacity="${item.labelInsideBar ? "1" : "0.88"}"/>
             <text x="${labelX.toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text${item.labelInsideBar ? " inside" : ""}">${escUi(item.barLabel ?? item.shortTitle)}</text>
@@ -748,11 +834,11 @@ export function buildTimelineRenderParts(
           </g>`,
         );
       } else {
-        const labelText = isCustom ? `⋮ ${item.shortTitle}` : item.shortTitle;
+        const labelText = isCustom ? `⋮ ${item.shortTitle}` : itemEvKey ? `⚑ ${item.shortTitle}` : item.shortTitle;
         const hitW = Math.max(80, labelText.length * 6.5 + 24);
         const badgeX = item.x + 12 + labelText.length * 6.2;
         svgParts.push(
-          `<g class="pf-tl-item${isCustom ? " draggable" : ""}${isDraggingMarker ? " dragging" : ""}${pinned ? " pinned" : ""}" data-act="tl-pin" data-v="${pinned ? "" : esc(item.id)}" data-item-id="${esc(item.id)}"${dragAttr}${a11yAttr}>
+          `<g class="pf-tl-item${isCustom ? " draggable" : ""}${isDraggingMarker ? " dragging" : ""}${pinned ? " pinned" : ""}" data-act="tl-pin" data-v="${pinned ? "" : esc(item.id)}" data-item-id="${esc(item.id)}"${dragAttr}${a11yAttr}${dimAttr}>
             <rect x="${(item.x - 10).toFixed(1)}" y="${(y - 12).toFixed(1)}" width="${hitW.toFixed(1)}" height="24" fill="transparent"/>
             <circle cx="${item.x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCustom ? 6 : 5}" fill="${color}" stroke="var(--surface)" stroke-width="1.5"/>
             <text x="${(item.x + 10).toFixed(1)}" y="${(y + 4).toFixed(1)}" class="pf-tl-chip-text">${escUi(labelText)}</text>
@@ -853,7 +939,6 @@ export function buildTimelineRenderParts(
     );
   }
 
-  const pinnedItem = s.open.tlPinned ? itemById.get(String(s.open.tlPinned)) : undefined;
   const inspectorHtml = pinnedItem
     ? (() => {
         const pinAnchor = anchorForDeadlineItem(pinnedItem);
@@ -862,10 +947,15 @@ export function buildTimelineRenderParts(
         const previewNotes = noteList.length
           ? `<div class="pf-small pf-gap">${noteList.slice(0, 2).map((n) => `<div><span class="pf-pill${n.visibility === "private" ? " warn" : ""}">${esc(ANNOTATION_STATUS_LABELS[n.status] ?? n.status)}</span> ${esc(n.body)}</div>`).join("")}</div>`
           : "";
-        return `<div class="pf-panel pf-small" data-testid="timeline-inspector"><div class="pf-row pf-between pf-wrap"><strong>${escUi(pinnedItem.title)}</strong><span class="pf-row">${badge}<button type="button" class="pf-linkbtn" data-act="tl-pin" data-v="">Close</button></span></div>
+        const evKey = pinnedItem.m?.triggerEventKey;
+        const evAction = evKey
+          ? `<button type="button" class="pf-linkbtn" data-act="event-edit" data-v="${esc(evKey)}">Edit ${esc(shortEventLabel(evKey, ctx.cat.eventTypes ?? []))}</button>`
+          : "";
+        const ladderStepperHtml = renderExtensionLadderStepper(ctx, pinnedItem);
+        return `<div class="pf-panel pf-small" data-testid="timeline-inspector"><div class="pf-row pf-between pf-wrap"><strong>${escUi(pinnedItem.title)}</strong><span class="pf-row">${evAction}${badge}<button type="button" class="pf-linkbtn" data-act="tl-pin" data-v="">Close</button></span></div>
           <div>${esc(prettyDate(pinnedItem.date))}${pinnedItem.end ? ` to ${esc(prettyDate(pinnedItem.end))}` : ""} · ${esc(relativeLabel(pinnedItem.date, ctx.asOf))} · ${esc(pinnedItem.office === "USER" || pinnedItem.office === "NOTE" ? officeText(pinnedItem.office) : officeName(ctx.cat, pinnedItem.office))}</div>
           ${pinnedItem.detail ? `<div class="pf-muted">${escUi(pinnedItem.detail)}</div>` : ""}${pinnedItem.fee ? `<div>Est. official fee: ${esc(pinnedItem.fee)}</div>` : ""}
-          ${pinnedItem.citation ? `<div>Citation: ${esc(pinnedItem.citation)}</div>` : ""}${previewNotes}</div>`;
+          ${pinnedItem.citation ? `<div>Citation: ${esc(pinnedItem.citation)}</div>` : ""}${ladderStepperHtml}${previewNotes}</div>`;
       })()
     : "";
 

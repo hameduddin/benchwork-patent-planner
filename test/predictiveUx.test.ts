@@ -5,12 +5,16 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  allowanceGrantReconcileNudge,
   buildEPMembership,
+  buildExtensionLadders,
   buildSummary,
   computeDeadlines,
   computeContextualSuggestions,
+  eligibleProsecutionEvents,
   loadEngineData,
   parseIntentQuery,
+  parseProsecutionEventIntent,
   planFees,
   unitaryPatentStates,
   type OfficialReferencesTable,
@@ -624,4 +628,143 @@ test("Exam request cutoffs after expected grant stay in calm Notices (not red er
   assert.equal(gbActual.milestones.find((m) => m.id === "gb.searchRequest")?.date, "2026-05-01");
   assert.equal(gbActual.milestones.find((m) => m.id === "gb.examRequest")?.date, "2026-06-01");
   assert.equal(gbActual.milestones.find((m) => m.id === "gb.examRequest")?.title, "GB Examination requested (actual)");
+});
+
+test("Part B Option 2: prosecution events, KR 2025-07-11 transition, AU/NZ/SG/PK/CL exclusion notices, and Web UI ladders/stepper", async () => {
+  const { ctx, data } = await makeFixture();
+  ctx.cat.eventTypes = data.deadlineRules.eventTypes ?? [];
+  ctx.cat.holidayTable = data.deadlineHolidays;
+
+  // 1. AU/NZ/SG/PK invitation-only & CL working-day priority-document exclusion notices in routeNotes
+  const exclDirect = computeDeadlines(
+    {
+      offices: ["AU", "NZ", "SG", "PK", "CL"],
+      priorityDate: "2025-03-01",
+      filingDate: "2026-03-01",
+      asOf: "2026-04-01",
+    },
+    data,
+  );
+  const exclText = exclDirect.routeNotes.join("\n");
+  for (const off of ["AU", "NZ", "SG", "PK"]) {
+    assert.match(exclText, new RegExp(`${off}:.*upon examiner direction`, "i"));
+  }
+  assert.match(exclText, /CL:.*90 Chilean working days/i);
+
+  // First filing (priority == filing) must NOT emit priority-document exclusion notices
+  const exclFirst = computeDeadlines(
+    {
+      offices: ["AU", "NZ", "SG", "PK", "CL"],
+      priorityDate: "2026-03-01",
+      filingDate: "2026-03-01",
+      asOf: "2026-04-01",
+    },
+    data,
+  );
+  assert.doesNotMatch(exclFirst.routeNotes.join("\n"), /examiner direction|90 Chilean working days/i);
+
+  // 2. KR 2025-07-11 statutory OA transition (2m/6m before vs 4m/8m on/after 2025-07-11)
+  const krBefore = computeDeadlines(
+    {
+      offices: ["KR"],
+      filingDate: "2024-01-15",
+      eventDates: { "kr.oaMailed": "2025-07-10" },
+      asOf: "2025-07-15",
+    },
+    data,
+  );
+  assert.equal(krBefore.milestones.find((m) => m.id === "kr.oa.response.pre2025")?.date, "2025-09-10");
+  assert.equal(krBefore.milestones.find((m) => m.id === "kr.oa.maxExt.pre2025")?.date, "2026-01-10");
+  assert.equal(krBefore.milestones.find((m) => m.id === "kr.oa.response"), undefined);
+
+  const krAfter = computeDeadlines(
+    {
+      offices: ["KR"],
+      filingDate: "2024-01-15",
+      eventDates: { "kr.oaMailed": "2025-07-11" },
+      asOf: "2025-07-15",
+    },
+    data,
+  );
+  assert.equal(krAfter.milestones.find((m) => m.id === "kr.oa.response")?.date, "2025-11-11");
+  assert.equal(krAfter.milestones.find((m) => m.id === "kr.oa.maxExt")?.date, "2026-03-11");
+  assert.equal(krAfter.milestones.find((m) => m.id === "kr.oa.response.pre2025"), undefined);
+
+  // 3. GB 54m compliance + US 3m/6m OA ladder + BR 90d OA + deterministic intent parser
+  const multiEv = computeDeadlines(
+    {
+      offices: ["US", "GB", "BR"],
+      priorityDate: "2025-01-15",
+      filingDate: "2026-01-15",
+      eventDates: {
+        "us.oaMailed": "2026-10-01",
+        "br.oaPublished": "2026-10-01",
+      },
+      asOf: "2026-10-05",
+    },
+    data,
+  );
+  assert.equal(multiEv.milestones.find((m) => m.id === "gb.compliance.54m")?.date, "2029-07-15");
+  assert.equal(multiEv.milestones.find((m) => m.id === "us.oa.ssp")?.date, "2027-01-01");
+  assert.equal(multiEv.milestones.find((m) => m.id === "us.oa.hardWall")?.date, "2027-04-01");
+  assert.equal(multiEv.milestones.find((m) => m.id === "br.oa.response")?.date, "2026-12-30");
+
+  const ladders = buildExtensionLadders(
+    multiEv.milestones,
+    { "us.oaMailed": "2026-10-01" },
+    ctx.cat.eventTypes,
+  );
+  assert.equal(ladders.length, 1);
+  assert.equal(ladders[0]!.steps.length, 4); // Base, +1m, +2m, +3m Wall
+
+  const intentUS = parseProsecutionEventIntent("US OA mailed Oct 1", ctx.cat.eventTypes, ["US", "EP"], "2026-04-01");
+  assert.equal(intentUS?.eventKey, "us.oaMailed");
+  assert.equal(intentUS?.date, "2026-10-01");
+  const intentEP = parseProsecutionEventIntent("EP R71(3) 2027-02-10", ctx.cat.eventTypes, ["US", "EP"], "2026-04-01");
+  assert.equal(intentEP?.eventKey, "ep.r71_3Mailed");
+  assert.equal(intentEP?.date, "2027-02-10");
+
+  const elig = eligibleProsecutionEvents(ctx.cat.eventTypes, ["US", "EP"], "direct");
+  assert.ok(elig.some((e) => e.key === "us.oaMailed"));
+  assert.ok(!elig.some((e) => e.key === "pct.isrMailed"));
+
+  // 4. Web UI: 0-px default sidebar when empty -> active chips, single-lane ladder SVG,
+  // WCAG AA 0.62 dimming, Inspector Extension Ladder Stepper, and Allowance->Grant nudge
+  ctx.s.offices = ["US", "EP"];
+  ctx.s.base = "direct";
+  ctx.s.directFiling = { on: true, value: "2026-01-15" };
+  ctx.s.grant = { on: true, value: "2027-03-01" };
+  ctx.s.eventDates = {};
+  ctx.s.mode = "deadlines";
+  ctx.s.dlView = "timeline";
+  ctx.asOf = "2026-10-05";
+
+  const emptySidebar = renderSidebar(ctx);
+  assert.doesNotMatch(emptySidebar, /data-testid="sidebar-active-events"/, "sidebar must have 0-px footprint when no events logged");
+
+  ctx.s.eventDates = {
+    "us.oaMailed": "2026-10-01",
+    "ep.r71_3Mailed": "2027-02-10",
+  };
+  ctx.dl = computeDeadlines(
+    deadlineParams(ctx.s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as never,
+    data,
+  ) as unknown as Ctx["dl"];
+
+  const activeSidebar = renderSidebar(ctx);
+  assert.match(activeSidebar, /data-testid="sidebar-active-events"/);
+  assert.match(activeSidebar, /US OA/);
+  assert.match(activeSidebar, /EP R\.71\(3\)/);
+
+  const nudge = allowanceGrantReconcileNudge(ctx.s.eventDates, ctx.cat.eventTypes, "2027-03-01");
+  assert.equal(nudge?.suggestedGrantDate, "2027-06-10");
+
+  // Pin US OA initial milestone to trigger Inspector Stepper + WCAG AA 0.62 causal dimming
+  ctx.s.open.tlPinned = "us.oa.ssp";
+  const dlHtml = renderDeadlines(ctx);
+  assert.match(dlHtml, /data-testid="event-popover"/);
+  assert.match(dlHtml, /data-testid="allowance-grant-nudge"/);
+  assert.match(dlHtml, /data-testid="timeline-extension-ladder"/);
+  assert.match(dlHtml, /opacity="0\.62"/);
+  assert.match(dlHtml, /data-testid="extension-ladder-stepper"/);
 });

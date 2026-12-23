@@ -94,6 +94,7 @@ export interface PlanInputsSnapshot {
   officeFilingDates: Record<string, string>;
   officePriorityDates: Record<string, string>;
   officeExamRequestDates?: Record<string, string>;
+  eventDates?: Record<string, string>;
   includeAttorneyFees: boolean;
   includeTranslationFees: boolean;
   attorneyOverrides: Record<string, AttorneyFeeOverride>;
@@ -552,6 +553,13 @@ function normalizeInputs(raw: unknown): PlanInputsSnapshot {
     assertOfficeCode(k, "inputs.officePriorityDates key");
     return assertCleanDate(v, `inputs.officePriorityDates.${k}`);
   });
+  const eventDates =
+    raw.eventDates === undefined
+      ? undefined
+      : assertStringMap(raw.eventDates, "inputs.eventDates", (k, v) => {
+          if (!k.trim()) throw new InvalidParamsError("inputs.eventDates key must not be empty");
+          return assertCleanDate(v, `inputs.eventDates.${k}`);
+        });
 
   const includeAttorneyFees = assertBoolean(raw.includeAttorneyFees, "inputs.includeAttorneyFees", false);
   const includeTranslationFees = assertBoolean(raw.includeTranslationFees, "inputs.includeTranslationFees", false);
@@ -597,6 +605,7 @@ function normalizeInputs(raw: unknown): PlanInputsSnapshot {
   if (pctFilingDate !== undefined) out.pctFilingDate = pctFilingDate;
   if (publicationDate !== undefined) out.publicationDate = publicationDate;
   if (grantDate !== undefined) out.grantDate = grantDate;
+  if (eventDates !== undefined && Object.keys(eventDates).length > 0) out.eventDates = eventDates;
   return out;
 }
 

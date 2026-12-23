@@ -34,6 +34,7 @@ import {
   parsePerWordRateToMinorPer1000,
   planFees,
   previewAnnotationMerge,
+  shortEventLabel,
   spendGateBreakdown,
   type AnnotationMergeResolution,
   type AnnotationStatus,
@@ -45,6 +46,7 @@ import {
   type MapCoverageTable,
   type NotesFileEnvelope,
   type OfficialReferencesTable,
+  type ParsedEventIntent,
   type ParsedIntent,
   type PresetsTable,
   type ProjectDateKey,
@@ -500,6 +502,7 @@ async function buildCatalog(): Promise<Catalog> {
     entities,
     attorneyDefaults,
     examRequestOffices: officesWithExamRequestDeadline(deadlineRulesT),
+    eventTypes: deadlineRulesT.eventTypes ?? [],
     dataAsOf: (meta.exportedAt ?? sourcesT.asOf ?? "").slice(0, 10),
   };
 }
@@ -3758,6 +3761,122 @@ function act(el: HTMLElement, ev: Event) {
       return update((s) => {
         s.notes = [];
       }, { compute: false });
+    case "event-open": {
+      ctx.eventFilterOffice = undefined;
+      if (ctx.s.mode !== "deadlines") switchTabMode("deadlines", false);
+      ctx.s.open.eventLog = true;
+      render({ skipSave: true });
+      (document.getElementById("pf-ev-key") as HTMLElement | null)?.focus({ preventScroll: true });
+      return;
+    }
+    case "event-open-office": {
+      ctx.eventFilterOffice = v;
+      ctx.eventDraftKey = undefined;
+      ctx.eventDraftDate = undefined;
+      if (ctx.s.mode !== "deadlines") switchTabMode("deadlines", false);
+      ctx.s.open.eventLog = true;
+      render({ skipSave: true });
+      (document.getElementById("pf-ev-key") as HTMLElement | null)?.focus({ preventScroll: true });
+      return;
+    }
+    case "event-close": {
+      ctx.s.open.eventLog = false;
+      ctx.eventFilterOffice = undefined;
+      ctx.eventDraftKey = undefined;
+      ctx.eventDraftDate = undefined;
+      render({ skipSave: true });
+      root.querySelector<HTMLElement>('details[data-section="eventLog"] > summary')?.focus({ preventScroll: true });
+      return;
+    }
+    case "event-select-change": {
+      const nextKey = input.value;
+      ctx.eventDraftKey = nextKey;
+      ctx.eventDraftDate = ctx.s.eventDates?.[nextKey] ?? ctx.asOf;
+      ctx.s.open.eventLog = true;
+      render({ skipSave: true });
+      (document.getElementById("pf-ev-key") as HTMLElement | null)?.focus({ preventScroll: true });
+      return;
+    }
+    case "event-quick-date": {
+      const nextDate =
+        v === "-1m"
+          ? addMonths(ctx.asOf, -1)
+          : (addDaysEngine(ctx.asOf, Number(v) || 0) ?? ctx.asOf);
+      ctx.eventDraftDate = nextDate;
+      const dateEl = document.getElementById("pf-ev-date") as HTMLInputElement | null;
+      if (dateEl) dateEl.value = nextDate;
+      return;
+    }
+    case "event-save": {
+      const keyEl = document.getElementById("pf-ev-key") as HTMLSelectElement | null;
+      const dateEl = document.getElementById("pf-ev-date") as HTMLInputElement | null;
+      const evKey = keyEl?.value?.trim() || ctx.eventDraftKey || "";
+      const evDate = dateEl?.value?.trim() || ctx.eventDraftDate || ctx.asOf;
+      if (!evKey) return;
+      if (!isPlausibleDate(evDate)) {
+        return flash("pf-ev-date", "Choose a valid event date (year 1900–2199).");
+      }
+      captureUndoSnapshot();
+      const label = shortEventLabel(evKey, ctx.cat.eventTypes ?? []);
+      ctx.eventFilterOffice = undefined;
+      ctx.eventDraftKey = undefined;
+      ctx.eventDraftDate = undefined;
+      update((st) => {
+        st.eventDates = { ...(st.eventDates ?? {}), [evKey]: evDate };
+        st.open.eventLog = false;
+      });
+      showToast(`Logged ${label} (${prettyDate(evDate)}).`, true);
+      return;
+    }
+    case "event-edit": {
+      ctx.eventFilterOffice = undefined;
+      ctx.eventDraftKey = v;
+      ctx.eventDraftDate = ctx.s.eventDates?.[v] ?? ctx.asOf;
+      if (ctx.s.mode !== "deadlines") switchTabMode("deadlines", false);
+      ctx.s.open.eventLog = true;
+      render({ skipSave: true });
+      (document.getElementById("pf-ev-date") as HTMLElement | null)?.focus({ preventScroll: true });
+      return;
+    }
+    case "event-remove": {
+      if (!ctx.s.eventDates?.[v]) return;
+      captureUndoSnapshot();
+      const label = shortEventLabel(v, ctx.cat.eventTypes ?? []);
+      if (ctx.eventDraftKey === v) {
+        ctx.eventDraftKey = undefined;
+        ctx.eventDraftDate = undefined;
+      }
+      update((st) => {
+        const next = { ...(st.eventDates ?? {}) };
+        delete next[v];
+        st.eventDates = next;
+      });
+      showToast(`Removed ${label}.`, true);
+      return;
+    }
+    case "event-clear": {
+      if (!Object.keys(ctx.s.eventDates ?? {}).length) return;
+      captureUndoSnapshot();
+      ctx.eventFilterOffice = undefined;
+      ctx.eventDraftKey = undefined;
+      ctx.eventDraftDate = undefined;
+      update((st) => {
+        st.eventDates = {};
+        st.open.eventLog = false;
+      });
+      showToast("Cleared logged prosecution events.", true);
+      return;
+    }
+    case "apply-grant-nudge": {
+      if (!isPlausibleDate(v)) return;
+      captureUndoSnapshot();
+      update((st) => {
+        st.grant = { on: true, value: v };
+        setFixedDateSpec(st, "grant", true, v);
+      });
+      showToast(`Updated Est. Grant to ${prettyDate(v)}.`, true);
+      return;
+    }
     case "map-retry":
       return loadAtlas(getJSON, render, true);
     case "tip-dismiss": {
@@ -4849,6 +4968,14 @@ const commandPalette = createCommandPalette({
         }
       }
     },
+    logEvent: (intent: ParsedEventIntent) => {
+      captureUndoSnapshot();
+      update((st) => {
+        st.eventDates = { ...(st.eventDates ?? {}), [intent.eventKey]: intent.date };
+        st.mode = "deadlines";
+      });
+      showToast(`Logged ${intent.shortLabel} (${prettyDate(intent.date)}).`, true);
+    },
     previewIntent: (intent: ParsedIntent) => previewIntentDelta(ctx, intent, engine, ctx.rates),
     runIntent: (intent: ParsedIntent) => {
       if (intent.kind === "shiftDate") {
@@ -5478,6 +5605,7 @@ window.addEventListener("focus", () => {
       cat.feeOffices = [...data.offices.fees];
       ctx.dataLoadWarnings = failedOffices;
     }
+    cat.holidayTable = data.deadlineHolidays;
     ctx.cat = cat;
     bundled = data;
     engine = data;

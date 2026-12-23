@@ -1,4 +1,9 @@
-import type { ContextualSuggestion, ParsedIntent } from "../engine/index.ts";
+import {
+  parseProsecutionEventIntent,
+  type ContextualSuggestion,
+  type ParsedEventIntent,
+  type ParsedIntent,
+} from "../engine/index.ts";
 import type { Ctx } from "./ctx.ts";
 import { EXAMPLE_PLANS } from "./examples.ts";
 import { esc } from "./html.ts";
@@ -7,7 +12,7 @@ import {
   parsePaletteIntent,
   type IntentPreviewDelta,
 } from "./intentBar.ts";
-import { pctActive, type State } from "./state.ts";
+import { activeOffices, pctActive, type State } from "./state.ts";
 
 export interface CommandItem {
   id: string;
@@ -39,6 +44,7 @@ export interface CommandPaletteActions {
   runSuggestion?: (actionKey: ContextualSuggestion["actionKey"]) => void;
   runIntent?: (intent: ParsedIntent) => void;
   previewIntent?: (intent: ParsedIntent) => IntentPreviewDelta | undefined;
+  logEvent?: (intent: ParsedEventIntent) => void;
 }
 
 export interface ShortcutCheckInput {
@@ -407,8 +413,22 @@ export function createCommandPalette(opts: {
     const q = input.value.trim();
     const baseFiltered = filterCommands(allItems, q);
     const liveCtx = opts.getCtx();
-    const parsedIntent = q && opts.actions.runIntent ? parsePaletteIntent(liveCtx, q) : null;
-    if (parsedIntent && opts.actions.runIntent) {
+    const parsedEvent =
+      q && opts.actions.logEvent
+        ? parseProsecutionEventIntent(q, liveCtx.cat.eventTypes ?? [], activeOffices(liveCtx.s), liveCtx.asOf)
+        : undefined;
+    const parsedIntent = q && opts.actions.runIntent && !parsedEvent ? parsePaletteIntent(liveCtx, q) : null;
+    if (parsedEvent && opts.actions.logEvent) {
+      const eventItem: CommandItem = {
+        id: `event-intent:${parsedEvent.eventKey}`,
+        group: "Prosecution Event",
+        label: `Log ${parsedEvent.shortLabel} · ${parsedEvent.date}`,
+        detail: `${parsedEvent.eventLabel} · ${parsedEvent.help}`,
+        badge: "Log event",
+        run: () => opts.actions.logEvent?.(parsedEvent),
+      };
+      filtered = [eventItem, ...baseFiltered];
+    } else if (parsedIntent && opts.actions.runIntent) {
       const delta = opts.actions.previewIntent?.(parsedIntent);
       const intentItem: CommandItem = {
         id: `intent:${parsedIntent.kind}`,

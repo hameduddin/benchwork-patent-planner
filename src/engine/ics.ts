@@ -127,6 +127,7 @@ export function foldICSLine(line: string): string {
 }
 
 function isGrantDependent(m: MilestoneItem): boolean {
+  if (m.triggerEventKey !== undefined) return false;
   return (
     m.categoryKey === "unitaryPatent" ||
     m.categoryKey === "grantValidation" ||
@@ -141,6 +142,10 @@ function isGrantDependent(m: MilestoneItem): boolean {
 function buildDescription(m: MilestoneItem, includeDisclaimer: boolean): string {
   const parts: string[] = [];
   if (m.detail.length > 0) parts.push(m.detail);
+  if (m.triggerEventKey && m.triggerEventKey.length > 0) {
+    const evDatePart = m.windowStartDate ? ` (${m.windowStartDate})` : "";
+    parts.push(`Triggered by prosecution event: ${m.triggerEventKey}${evDatePart}`);
+  }
   if (m.stageLabel.length > 0) parts.push(`Stage: ${m.stageLabel}`);
   if (m.feeMinor !== undefined && m.currency !== undefined) {
     const formatted = formatFeeMoney(m.feeMinor, m.currency, m.minorUnitsPerMajor ?? 100);

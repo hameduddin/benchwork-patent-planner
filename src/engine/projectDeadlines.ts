@@ -28,6 +28,7 @@ import {
   settleFilings,
 } from "./settledFilings.ts";
 import type {
+  DeadlineEventType,
   DeadlineHolidaysTable,
   DeadlineRule,
   DeadlineRulesTable,
@@ -873,6 +874,62 @@ function detectDateAnomaliesForDeadlines(
     }
   }
 
+  const rawEvents = input?.eventDates;
+  if (rawEvents && Object.keys(rawEvents).length > 0) {
+    const metaByKey = new Map<string, DeadlineEventType>();
+    for (const et of input?.deadlineRules.eventTypes ?? []) metaByKey.set(et.key, et);
+    const activeSet = new Set(filings.offices);
+    for (const key of Object.keys(rawEvents).sort()) {
+      const eventDate = rawEvents[key];
+      if (!eventDate) continue;
+      const meta = metaByKey.get(key);
+      const prefix = (key.split(".")[0] ?? "").toUpperCase();
+      const officeCode = (meta?.office ?? prefix).toUpperCase();
+      const label = meta?.shortLabel ?? key;
+      if (officeCode === "PCT" || officeCode === "ALL") {
+        if (planPCTFiling !== undefined && eventDate < planPCTFiling) {
+          add(`PCT: Event ${label} (${eventDate}) precedes PCT filing date (${planPCTFiling}).`);
+        }
+        if (planGrant !== undefined && eventDate > planGrant) {
+          add(`PCT: Event ${label} (${eventDate}) is after grant date (${planGrant}).`);
+        }
+      } else if (activeSet.has(officeCode)) {
+        const f = filings.filing(officeCode);
+        if (f.filingDate !== undefined && eventDate < f.filingDate) {
+          add(`${officeCode}: Event ${label} (${eventDate}) precedes filing date (${f.filingDate}).`);
+        }
+        const g = filings.grantDateFor(officeCode);
+        if (g !== undefined && eventDate > g) {
+          add(`${officeCode}: Event ${label} (${eventDate}) is after grant date (${g}).`);
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
+function priorityDocumentExclusionNotes(offices: string[], filings: SettledFilings): string[] {
+  const invitationOnly = new Set(["AU", "NZ", "SG", "PK"]);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const office of offices) {
+    if (seen.has(office)) continue;
+    seen.add(office);
+    const f = filings.filing(office);
+    if (f.route !== "direct" || f.priorityDate === undefined || f.filingDate === undefined || !(f.priorityDate < f.filingDate)) {
+      continue;
+    }
+    if (invitationOnly.has(office)) {
+      out.push(
+        `${office}: Certified priority documents are only required upon examiner direction/request; no fixed calendar submission cutoff is projected.`,
+      );
+    } else if (office === "CL") {
+      out.push(
+        "CL: Certified priority document cutoff is 90 Chilean working days from filing (omitted from calendar-month projection; confirm exact working-day cutoff with local counsel).",
+      );
+    }
+  }
   return out;
 }
 
@@ -1386,6 +1443,7 @@ export function computeProjectDeadlines(input: DeadlinesInput): ProjectDeadlines
     ...filings.notices,
     ...filings.unusedGrantNotes,
     ...(epStrategy?.notes ?? []),
+    ...priorityDocumentExclusionNotes(offices, filings),
   ];
   const hNotices = holidayNotices(milestones.map((m) => m.calendarHorizon));
   const anomalies = detectDateAnomaliesForDeadlines(filings, input, examCutoffs);

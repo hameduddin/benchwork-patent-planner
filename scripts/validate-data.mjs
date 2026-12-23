@@ -257,8 +257,26 @@ function checkDataFiles(opts) {
   if (outerCutoffCount < 130) {
     fail(`deadline-rules.json expected >= 130 rules with outerCutoffBefore/timingNoticeGroup, got ${outerCutoffCount}`);
   }
+  const eventTypes = dlRules.eventTypes ?? [];
+  if (!Array.isArray(eventTypes) || eventTypes.length < 25) {
+    fail(`deadline-rules.json expected >= 25 eventTypes, got ${eventTypes.length}`);
+  }
+  const declaredEvents = new Set(eventTypes.map((e) => e.key));
+  for (const r of dlRules.rules ?? []) {
+    if ((r.ladderGroup !== undefined) !== (r.ladderTier !== undefined)) {
+      fail(`deadline-rules.json rule '${r.id}' must set both ladderGroup and ladderTier together`);
+    }
+    for (const t of r.terms ?? []) {
+      if (typeof t.anchor === "string" && t.anchor.startsWith("event:")) {
+        const k = t.anchor.slice("event:".length);
+        if (!declaredEvents.has(k)) {
+          fail(`deadline-rules.json rule '${r.id}' references undeclared event:${k}`);
+        }
+      }
+    }
+  }
   info(
-    `deadline-rules.json: ${dlRules.rules.length} rules (${outerCutoffCount} with outerCutoffBefore timing notices, ${priorPriorityCount} requirePriorPriority)`,
+    `deadline-rules.json: ${dlRules.rules.length} rules (${outerCutoffCount} timing notices, ${priorPriorityCount} requirePriorPriority, ${eventTypes.length} eventTypes)`,
   );
 }
 

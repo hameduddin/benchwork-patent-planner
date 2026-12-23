@@ -3032,6 +3032,144 @@ button.pf-schip.on {
   color: var(--text);
 }
 
+/* Part B: Prosecution Events popover, Extension Ladder Stepper, Allowance->Grant Nudge, Active Sidebar Chips */
+.pf-event-pop > summary.pf-event-has-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.pf-event-pop-body {
+  min-width: 290px;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.pf-ev-quick-chips { gap: 0.3rem; }
+.pf-btn-xs { padding: 0.15rem 0.45rem; font-size: 11px; }
+.pf-ev-help {
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.pf-ev-active-list {
+  border-top: 1px solid var(--border);
+  padding-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.pf-ev-active-row { gap: 0.35rem; align-items: center; }
+.pf-ev-del {
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 0 0.25rem;
+}
+.pf-ev-del:hover { color: var(--intent-cliff); }
+.pf-ev-honesty { margin: 0.15rem 0 0; line-height: 1.45; }
+
+.pf-sidebar-events { margin-top: 0.35rem; }
+.pf-ev-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; }
+.pf-ev-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+  font-size: 11.5px;
+}
+.pf-ev-chip-x {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 700;
+  line-height: 1;
+  padding: 0 0.15rem;
+}
+.pf-ev-chip-x:hover { color: var(--intent-cliff); }
+
+.pf-grant-nudge {
+  margin-bottom: 0.55rem;
+}
+
+.pf-ladder-stepper {
+  margin-top: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.pf-ladder-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.pf-ladder-step {
+  flex: 1 1 92px;
+  min-width: 88px;
+}
+.pf-ladder-step-btn,
+.pf-ladder-step-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+  text-align: left;
+}
+.pf-ladder-step.is-active .pf-ladder-step-btn,
+.pf-ladder-step.is-active .pf-ladder-step-box {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.pf-ladder-step.is-wall .pf-ladder-step-btn,
+.pf-ladder-step.is-wall .pf-ladder-step-box {
+  border-color: color-mix(in srgb, var(--intent-cliff) 55%, var(--border));
+}
+.pf-ladder-step.is-wall.is-active .pf-ladder-step-btn {
+  background: color-mix(in srgb, var(--intent-cliff) 12%, var(--surface));
+}
+.pf-ladder-step-lbl { font-weight: 600; font-size: 11px; }
+.pf-ladder-step-date { font-size: 11.5px; color: var(--text); }
+.pf-ladder-step-note { font-size: 10px; color: var(--intent-surcharge); }
+.pf-ladder-caveat { line-height: 1.45; }
+
+.pf-tl-ladder-base:hover rect,
+.pf-tl-ladder-ext:hover rect { filter: brightness(1.06); }
+
+@media (max-width: 640px) {
+  .pf-event-pop[open] > .pf-event-pop-body {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    max-width: none;
+    width: 100%;
+    max-height: 82dvh;
+    overflow-y: auto;
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -8px 28px color-mix(in srgb, var(--intent-black) 28%, transparent);
+    z-index: 120;
+  }
+}
+
 
 
 

@@ -309,6 +309,8 @@ export function evaluateDeadlineRules(
       const evaluated = evaluateTerms(rule, targetOffice, ctx, results, ownResults);
       if (!evaluated) continue;
       const nominal = evaluated.nominal;
+      if (rule.effectiveFrom !== undefined && evaluated.anchorDate < rule.effectiveFrom) continue;
+      if (rule.effectiveBefore !== undefined && evaluated.anchorDate >= rule.effectiveBefore) continue;
 
       const category: ProjectMilestoneCategory = (milestoneCategories as readonly string[]).includes(rule.category)
         ? (rule.category as ProjectMilestoneCategory)
@@ -364,6 +366,27 @@ export function evaluateDeadlineRules(
       // never actionable overdue deadlines (H12 / M1).
       const isBackwardLookback = category === "gracePeriod" && effectiveDate < evaluated.anchorDate;
       const isPastDue = !isBackwardLookback && effectiveDate < ctx.asOf;
+      let triggerEventKey: string | undefined;
+      for (const t of rule.terms) {
+        if (t.anchor.startsWith("event:")) {
+          const k = t.anchor.slice("event:".length);
+          if (ctx.eventDates[k] !== undefined) {
+            triggerEventKey = k;
+            break;
+          }
+        }
+      }
+      if (triggerEventKey === undefined) {
+        for (const d of rule.requireDates) {
+          if (d.startsWith("event:")) {
+            const k = d.slice("event:".length);
+            if (ctx.eventDates[k] !== undefined) {
+              triggerEventKey = k;
+              break;
+            }
+          }
+        }
+      }
 
       const m: ProjectMilestone = {
         id: milestoneID,
@@ -387,6 +410,9 @@ export function evaluateDeadlineRules(
         windowStartDate: rule.spanFromAnchor ? minStr(evaluated.anchorDate, effectiveDate) : undefined,
         windowEndDate: rule.spanFromAnchor ? maxStr(evaluated.anchorDate, effectiveDate) : undefined,
       };
+      if (triggerEventKey !== undefined) m.triggerEventKey = triggerEventKey;
+      if (rule.ladderGroup !== undefined) m.ladderGroup = rule.ladderGroup;
+      if (rule.ladderTier !== undefined) m.ladderTier = rule.ladderTier;
       if (adj) {
         if (adj.wasAdjusted) m.nominalDate = adj.nominalDate;
         if (adj.reason !== undefined) {

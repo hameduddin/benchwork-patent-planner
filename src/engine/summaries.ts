@@ -128,6 +128,9 @@ export interface MilestoneItem {
   holidaySourceLabel?: string;
   windowStartDate?: string;
   windowEndDate?: string;
+  triggerEventKey?: string;
+  ladderGroup?: string;
+  ladderTierKey?: string;
 }
 
 export interface GraceAlertItem {
@@ -581,6 +584,9 @@ export function mapDeadlinesSnapshot(report: ProjectDeadlinesReport): DeadlinesS
       holidaySourceLabel: m.holidaySourceLabel,
       windowStartDate: m.windowStartDate,
       windowEndDate: m.windowEndDate,
+      triggerEventKey: m.triggerEventKey,
+      ladderGroup: m.ladderGroup,
+      ladderTierKey: m.ladderTier,
     })),
     graceAlerts: report.graceAlerts.map((g) => ({
       office: g.office,
@@ -1209,6 +1215,17 @@ function buildDeadlinesSections(deadlines: DeadlinesSnapshot | undefined): Summa
   ];
   if (alertBullets.length > 0) {
     sections.push({ heading: "Alerts & Notices", bullets: alertBullets });
+  }
+  const seenEvents = new Set<string>();
+  const eventBullets: string[] = [];
+  for (const m of sorted) {
+    if (!m.triggerEventKey || seenEvents.has(m.triggerEventKey)) continue;
+    seenEvents.add(m.triggerEventKey);
+    const evDate = m.windowStartDate ?? m.date;
+    eventBullets.push(`${m.office} ${m.triggerEventKey}: ${evDate}`);
+  }
+  if (eventBullets.length > 0) {
+    sections.push({ heading: "Active Prosecution Events", bullets: eventBullets });
   }
   for (const group of groupTimingNotices(deadlines.timingNotices)) {
     sections.push({ heading: group.heading, bullets: group.items.map((i) => i.message) });

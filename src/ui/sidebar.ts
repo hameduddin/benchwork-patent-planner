@@ -10,6 +10,7 @@ import {
 import { officeName, type Ctx } from "./ctx.ts";
 import { prettyDate } from "./dates.ts";
 import { card, checkbox, esc, escUi, link, seg } from "./html.ts";
+import { eligibleEventsForCtx, renderSidebarActiveEvents } from "./eventsPopover.ts";
 import { formatMinor } from "./money.ts";
 import { renderQuickTipIfActive } from "./tips.ts";
 import {
@@ -496,7 +497,11 @@ function dates(ctx: Ctx, forceOpen = false): string {
           const examRow = examReqSet.has(o.toUpperCase())
             ? `<div class="pf-row pf-wrap">${checkbox("office-exam-on", !!examActual, "Actual Exam Requested", `data-v="${esc(o)}" title="Records when examination was actually requested for this office. Replaces the outer statutory cutoff on the timeline, clears the examination-request timing notice, and marks this office’s examination fee as Paid."`)}${examActual ? `<input type="date" class="pf-input" min="1900-01-01" max="2199-12-31" data-act="office-exam-date" aria-label="Actual examination request date for ${esc(o)}" data-v="${esc(o)}" value="${esc(examActual)}"/>` : `<button type="button" class="pf-linkbtn" data-act="exam-at-filing" data-v="${esc(o)}" title="Set actual examination request date to filing date, clear the timing notice, and mark this office’s examination fee as Paid">Requested at filing</button>`}</div>`
             : "";
-          return `<div class="pf-officedates"><div><strong>${esc(o)}</strong> <span class="pf-muted">${esc(officeName(cat, o))}</span>${isPCT ? ' <span class="pf-tag">PCT</span>' : ""}</div>
+          const officeHasEvents = eligibleEventsForCtx(ctx, o).length > 0;
+          const eventBtn = officeHasEvents
+            ? `<button type="button" class="pf-linkbtn pf-small" data-act="event-open-office" data-v="${esc(o)}" title="Log an Office Action, Allowance, or search report for ${esc(o)}">+ Event</button>`
+            : "";
+          return `<div class="pf-officedates"><div class="pf-row pf-between"><span><strong>${esc(o)}</strong> <span class="pf-muted">${esc(officeName(cat, o))}</span>${isPCT ? ' <span class="pf-tag">PCT</span>' : ""}</span>${eventBtn}</div>
             ${filingRow}
             <div class="pf-row">${checkbox("office-date-on", !!pri, "Claimed Priority Date", `data-k="priority" data-v="${esc(o)}"`)}${pri ? `<input type="date" class="pf-input" min="1900-01-01" max="2199-12-31" data-act="office-date" data-k="priority" aria-label="Priority date for ${esc(o)}" data-v="${esc(o)}" value="${esc(pri)}"/>` : `<span class="pf-muted pf-small">${globalPrio ? `Same as plan priority: ${esc(prettyDate(globalPrio))}` : "None (no priority)"}</span>`}</div>
             ${examRow}
@@ -507,11 +512,16 @@ function dates(ctx: Ctx, forceOpen = false): string {
     </details>`;
   }
 
+  const activeEventsHtml = renderSidebarActiveEvents(ctx);
+  if (activeEventsHtml) {
+    out += activeEventsHtml;
+  }
+  const logEventOption = `<div class="pf-row pf-wrap"><button type="button" class="pf-linkbtn" data-act="event-open" title="Log a prosecution event (Office Action, Notice of Allowance, ISR, R.71(3))">+ Log prosecution event (OA, Allowance, ISR…)</button></div>`;
   const holidayCheck = checkbox("holidays", s.adjustHolidays, "Adjust deadlines for weekends &amp; holidays");
   if (forceOpen) {
     if (!s.disclosure.on) out += disclosureBlock;
     if (!s.publication.on) out += publicationBlock;
-    out += cascadeBlock + officeDatesBlock + holidayCheck;
+    out += cascadeBlock + officeDatesBlock + logEventOption + holidayCheck;
   } else {
     const extraCount = (overrides > 0 ? overrides : 0) + (s.adjustHolidays ? 1 : 0);
     const extraMeta = extraCount > 0 ? ` (${extraCount} active)` : "";
@@ -520,6 +530,7 @@ function dates(ctx: Ctx, forceOpen = false): string {
       !s.publication.on ? publicationBlock : "",
       cascadeBlock,
       officeDatesBlock,
+      logEventOption,
       holidayCheck,
     ].join("");
     const datesExtraOpen = s.open.popDatesExtra === true || (s.open.popDatesExtra === undefined && (overrides > 0 || unusedDates > 0));

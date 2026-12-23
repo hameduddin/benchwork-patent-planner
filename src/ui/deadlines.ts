@@ -21,6 +21,7 @@ import {
   renderNoteBadge,
 } from "./annotations.ts";
 import { renderMapCard } from "./map.ts";
+import { renderAllowanceGrantNudge, renderEventPopoverButton } from "./eventsPopover.ts";
 import { renderInteractiveTimeline } from "./timelineCanvas.ts";
 
 export interface Item {
@@ -231,6 +232,7 @@ function filters(ctx: Ctx): string {
       </div>
       ${existingMarkersList}
     </div></details>
+    ${renderEventPopoverButton(ctx)}
     <span class="pf-right pf-row pf-wrap"><button type="button" class="pf-info-btn" data-act="grace-open" data-demo="btn-grace-periods" title="Reference: grace periods for disclosures made before filing, by office"><span aria-hidden="true">ⓘ</span> Grace periods</button><div class="pf-seg" role="group" aria-label="Deadline view">${([["timeline", "Timeline"], ["compact", "Compact"], ["list", "List"]] as const).map(([v, l]) => `<button type="button" data-act="dl-view" data-v="${v}"${v === "list" ? ' data-demo="view-list"' : ""} class="${v === s.dlView ? "on" : ""}" aria-pressed="${v === s.dlView}">${l}</button>`).join("")}</div></span>
   </div>`;
 }
@@ -334,6 +336,7 @@ function banners(ctx: Ctx, shown: number, total: number): string {
       <ul class="pf-small">${anomalies.map((w) => `<li>${escUi(w)}</li>`).join("")}</ul>
       <div class="pf-small">Check your Filing, Priority, and Grant dates in the sidebar. Dates derived from an inverted order may be invalid.</div></div>`;
   }
+  out += renderAllowanceGrantNudge(ctx);
   const pa = dl.priorityRestorationAlerts as unknown as { office: string; severity: string; message: string; cutoffDate: string; sourceURL: string; sourceLabel: string; standard: string }[];
   if (pa.length) {
     const expired = pa.some((a) => a.severity === "expired");

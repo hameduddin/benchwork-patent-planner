@@ -32,7 +32,7 @@
       "candidateGrandTotalMinor": 5700370,
       "cliffCrossings": [
         {
-          "citation": "Patent Law of the PRC (4th Amendment, effective 2021-06-01) Art. 24; Implementing Regulations Rule 33; Examination Guidelines Part II Ch. 3 § 5",
+          "citation": "Patent Law of the PRC (4th Amendment, effective 2021-06-01) Art. 24; Implementing Regulations Rule 33; Examination Guidelines Part II Ch. 3 \u00a7 5",
           "cliffDate": "2025-06-01",
           "dateKey": "filing",
           "direction": "entered",
@@ -60,7 +60,7 @@
           "toDate": "2026-08-01"
         },
         {
-          "citation": "Patent Law of the PRC (4th Amendment, effective 2021-06-01) Art. 24; Implementing Regulations Rule 33; Examination Guidelines Part II Ch. 3 § 5",
+          "citation": "Patent Law of the PRC (4th Amendment, effective 2021-06-01) Art. 24; Implementing Regulations Rule 33; Examination Guidelines Part II Ch. 3 \u00a7 5",
           "cliffDate": "2025-12-01",
           "dateKey": "filing",
           "direction": "exited",
@@ -88,7 +88,7 @@
           "toDate": "2026-08-01"
         },
         {
-          "citation": "35 U.S.C. § 102(b)(1); 37 CFR § 1.130; MPEP § 2153",
+          "citation": "35 U.S.C. \u00a7 102(b)(1); 37 CFR \u00a7 1.130; MPEP \u00a7 2153",
           "cliffDate": "2026-06-01",
           "dateKey": "filing",
           "direction": "exited",
@@ -140,6 +140,22 @@
           "milestoneID": "ep.inventorDesignation",
           "office": "EP",
           "title": "EP Designation of Inventor Cutoff (16m)"
+        },
+        {
+          "baselineDate": "2026-09-27",
+          "candidateDate": "2027-12-28",
+          "deltaDays": 457,
+          "milestoneID": "ep.withdrawBeforePub",
+          "office": "EP",
+          "title": "EP Withdrawal to Prevent Publication (-5 weeks)"
+        },
+        {
+          "baselineDate": "2026-10-03",
+          "candidateDate": "2028-01-03",
+          "deltaDays": 457,
+          "milestoneID": "us.withdrawBeforePub",
+          "office": "US",
+          "title": "US Express Abandonment to Avoid Publication (>4 weeks)"
         },
         {
           "baselineDate": "2026-11-01",

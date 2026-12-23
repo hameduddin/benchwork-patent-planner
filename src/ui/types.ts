@@ -136,6 +136,9 @@ export interface Milestone {
   windowStartDate?: string;
   windowEndDate?: string;
   calendarHorizon?: HolidayCalendarHorizon;
+  triggerEventKey?: string;
+  ladderGroup?: string;
+  ladderTier?: "initial" | "max";
 }
 
 export interface GraceRule {

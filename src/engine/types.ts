@@ -461,6 +461,21 @@ export type DeadlineTimingNoticeGroup =
   | "priority_claim"
   | "formalities";
 
+export type DeadlineLadderTier = "initial" | "max";
+export type DeadlineEventScope = "family" | "office";
+export type DeadlineEventStageGroup = "search" | "examination" | "allowance";
+
+export interface DeadlineEventType {
+  key: string;
+  office: string;
+  scope: DeadlineEventScope;
+  route: string;
+  label: string;
+  shortLabel: string;
+  stageGroup: DeadlineEventStageGroup;
+  help: string;
+}
+
 export interface DeadlineTimingNotice {
   group: DeadlineTimingNoticeGroup;
   office: string;
@@ -515,6 +530,10 @@ export interface DeadlineRule {
   outerCutoffBefore?: string;
   timingNoticeGroup?: DeadlineTimingNoticeGroup;
   requirePriorPriority?: boolean;
+  ladderGroup?: string;
+  ladderTier?: DeadlineLadderTier;
+  effectiveFrom?: string;
+  effectiveBefore?: string;
 }
 
 export interface DeadlineRulesTable {
@@ -522,6 +541,7 @@ export interface DeadlineRulesTable {
   asOf: string;
   sourceURL: string;
   counselNotice: string;
+  eventTypes?: DeadlineEventType[];
   rules: DeadlineRule[];
 }
 
@@ -805,6 +825,9 @@ export interface ProjectMilestone {
   windowStartDate?: string;
   windowEndDate?: string;
   calendarHorizon?: HolidayCalendarHorizon;
+  triggerEventKey?: string;
+  ladderGroup?: string;
+  ladderTier?: DeadlineLadderTier;
 }
 
 export interface GracePeriodEvaluation {

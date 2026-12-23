@@ -151,6 +151,8 @@ export interface State {
   officeFiling: Record<string, string>;
   officePriority: Record<string, string>;
   officeExamRequest?: Record<string, string>;
+  /** Optional logged prosecution event dates keyed by event key (e.g. `us.oaMailed` -> `YYYY-MM-DD`). */
+  eventDates?: Record<string, string>;
   searchRequested: boolean;
   epMode: EPMode;
   epStates: string[];
@@ -215,6 +217,7 @@ export function defaultState(): State {
     officeFiling: {},
     officePriority: {},
     officeExamRequest: {},
+    eventDates: {},
     searchRequested: false,
     epMode: "undecided",
     epStates: ["DE", "FR", "GB"],
@@ -395,7 +398,7 @@ export function migrateSavedState(
     ...base.open,
     ...rawOpen,
   };
-  for (const k of ["dlTypes", "dlOffices", "marker"]) delete open[k];
+  for (const k of ["dlTypes", "dlOffices", "marker", "eventLog"]) delete open[k];
   // Clear transient Grace view on reload and apply one-time V2 Focused density defaults for V1 saved states.
   open.grace = false;
   if (rawOpen.v2DensityMigrated !== true) {
@@ -510,6 +513,15 @@ export function migrateSavedState(
     }
     return out;
   };
+  const sanitizeEventDates = (v: unknown): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const [k, d] of Object.entries(recStr(v, {}))) {
+      const cleanKey = k.trim();
+      if (/^[a-z0-9._-]+$/i.test(cleanKey) && isPlausibleDate(d)) out[cleanKey] = d;
+      else if (cleanKey) noteSanitized(`invalid saved prosecution event date for ${cleanKey} cleared`);
+    }
+    return out;
+  };
   const rawEntityOverrides = recStr(saved.entityOverrides, base.entityOverrides);
   const entityOverrides: Record<string, string> = {};
   for (const [o, ent] of Object.entries(rawEntityOverrides)) {
@@ -556,6 +568,7 @@ export function migrateSavedState(
     officeFiling: sanitizeOfficeDates(saved.officeFiling),
     officePriority: sanitizeOfficeDates(saved.officePriority),
     officeExamRequest: sanitizeOfficeDates(saved.officeExamRequest),
+    eventDates: sanitizeEventDates(saved.eventDates),
     attorney: typeof saved.attorney === "boolean" ? saved.attorney : base.attorney,
     translation: typeof saved.translation === "boolean" ? saved.translation : base.translation,
     attorneyOverrides:
@@ -608,7 +621,8 @@ export function isMeaningfullyCustomized(s: State, base: State = defaultState())
   if (
     Object.keys(s.officeFiling).length > 0 ||
     Object.keys(s.officePriority).length > 0 ||
-    Object.keys(s.officeExamRequest ?? {}).length > 0
+    Object.keys(s.officeExamRequest ?? {}).length > 0 ||
+    Object.keys(s.eventDates ?? {}).length > 0
   ) return true;
   if (s.excluded.length > 0 || (s.paidLines?.length ?? 0) > 0 || s.muted.length > 0) return true;
   if (s.offices.join(",") !== base.offices.join(",")) return true;
@@ -756,6 +770,9 @@ export function stateToPlanBundle(
       officePriorityDates: safeOfficeDateMap(s.officePriority),
       ...(Object.keys(safeOfficeDateMap(s.officeExamRequest ?? {})).length > 0
         ? { officeExamRequestDates: safeOfficeDateMap(s.officeExamRequest ?? {}) }
+        : {}),
+      ...(Object.keys(safeOfficeDateMap(s.eventDates ?? {})).length > 0
+        ? { eventDates: safeOfficeDateMap(s.eventDates ?? {}) }
         : {}),
       includeAttorneyFees: s.attorney,
       includeTranslationFees: s.translation,
@@ -912,6 +929,7 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
   next.officeFiling = { ...(inp.officeFilingDates ?? {}) };
   next.officePriority = { ...(inp.officePriorityDates ?? {}) };
   next.officeExamRequest = { ...(inp.officeExamRequestDates ?? {}) };
+  next.eventDates = { ...(inp.eventDates ?? {}) };
   next.attorney = Boolean(inp.includeAttorneyFees);
   next.translation = Boolean(inp.includeTranslationFees);
   next.attorneyOverrides = { ...(inp.attorneyOverrides ?? {}) };
@@ -1408,7 +1426,9 @@ export function deadlineParams(s: State, asOf: string, fxRates: Record<string, F
     ...(Object.keys(officeDates(s, s.officeExamRequest ?? {})).length > 0
       ? { officeExamRequestDates: officeDates(s, s.officeExamRequest ?? {}) }
       : {}),
-    eventDates: {},
+    eventDates: Object.fromEntries(
+      Object.entries(s.eventDates ?? {}).filter(([k, v]) => /^[a-z0-9._-]+$/i.test(k) && isDate(v)),
+    ),
     officeRoutes: officeRoutesMap(s),
     claimCount: Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(500, Math.floor(Number(s.claims)))) : 0,
     surface: "app",

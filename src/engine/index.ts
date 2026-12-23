@@ -279,6 +279,19 @@ export type {
   NotesFileEnvelope,
 } from "./planBundle.ts";
 export {
+  allowanceGrantReconcileNudge,
+  buildExtensionLadders,
+  eligibleProsecutionEvents,
+  parseProsecutionEventIntent,
+  shortEventLabel,
+} from "./prosecutionEvents.ts";
+export type {
+  ExtensionLadderModel,
+  ExtensionLadderStep,
+  GrantReconcileNudge,
+  ParsedEventIntent,
+} from "./prosecutionEvents.ts";
+export {
   ReviewPacketHTMLBuilder,
   escapeJSONForScriptTag,
   buildReviewPacketHTML,

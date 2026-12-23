@@ -398,6 +398,16 @@ function renderHeader(
   const noticeBlock = unverifiedNotice
     ? `<div class="notice-banner">${esc(unverifiedNotice)}</div>\n`
     : "";
+  const evs = bundle.inputs.eventDates;
+  const eventsCell =
+    evs && Object.keys(evs).length > 0
+      ? `\n    <div><dt>Prosecution Events</dt><dd>${esc(
+          Object.keys(evs)
+            .sort()
+            .map((k) => `${k}=${evs[k]}`)
+            .join(", "),
+        )}</dd></div>`
+      : "";
   return `<header class="packet-header">
   <div class="header-top">
     <h1>${esc(title)}</h1>
@@ -409,7 +419,7 @@ function renderHeader(
     <div><dt>Route</dt><dd>${esc(bundle.inputs.filingRoute)}</dd></div>
     <div><dt>Entity</dt><dd>${esc(bundle.inputs.entityTier)}</dd></div>
     <div><dt>Currency</dt><dd>${esc(bundle.inputs.targetCurrency)}</dd></div>
-    <div><dt>Generated</dt><dd>${esc(generatedAt)}</dd></div>
+    <div><dt>Generated</dt><dd>${esc(generatedAt)}</dd></div>${eventsCell}
   </dl>
   ${noticeBlock}
 </header>`;
