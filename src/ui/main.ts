@@ -34,10 +34,14 @@ import {
   type AnnotationMergeResolution,
   type AnnotationStatus,
   type AnnotationVisibility,
+  type ContextualSuggestion,
   type FeesScenarioBundleSpec,
+  type IntentDateKey,
+  type IntentShiftUnit,
   type MapCoverageTable,
   type NotesFileEnvelope,
   type OfficialReferencesTable,
+  type ParsedIntent,
   type PresetsTable,
   type ProjectDateKey,
   type TimelineDragSnap,
@@ -53,6 +57,9 @@ import { lineMatchesFeeFilter, renderFees } from "./fees.ts";
 import { buildExampleState, EXAMPLE_PLANS } from "./examples.ts";
 import { createCommandPalette } from "./commandPalette.ts";
 import { createFullscreenController } from "./fullscreen.ts";
+import { previewIntentDelta } from "./intentBar.ts";
+import { syncFloatingToolbarTip as syncClampedToolbarTip } from "./toastAndTips.ts";
+import { registerWebMCPTools } from "./webmcp.ts";
 import { loadAtlas, mountMaps, type CountryState } from "./map.ts";
 import { applyRuleEdits, countEdits, customOffices } from "./rules.ts";
 import { exportKind, initRulesUI, openImporter, openRulesEditor } from "./rulesUi.ts";
@@ -367,6 +374,7 @@ function openDialogModal() {
     pendingDialogOpener = null;
     dialog.showModal();
   }
+  syncFloatingToolbarTip();
 }
 
 // ---------------------------------------------------------------------------
@@ -1205,76 +1213,88 @@ function syncChromeAndSlots() {
   renderToastSlot();
 }
 
-function positionFloatingToolbarTip(
-  tipEl: HTMLElement,
-  anchorBtn: HTMLElement,
-  tipId: "examples-collapsed" | "summary-email",
-) {
-  if (!toolbarEl) return;
-  const tbRect = toolbarEl.getBoundingClientRect();
-  const btnRect = anchorBtn.getBoundingClientRect();
-  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
-  const maxW = Math.max(220, Math.min(360, vw - 24));
-  tipEl.style.width = `${maxW}px`;
-  tipEl.style.maxWidth = `${maxW}px`;
-  const tipWidth = tipEl.offsetWidth || maxW;
-  const desiredLeft = tipId === "summary-email" ? btnRect.right - tipWidth : btnRect.left;
-  const clampedViewportLeft = Math.max(12, Math.min(desiredLeft, vw - tipWidth - 12));
-  tipEl.style.left = `${Math.round(clampedViewportLeft - tbRect.left)}px`;
-  tipEl.style.top = `${Math.round(btnRect.bottom - tbRect.top + 10)}px`;
-
-  const btnCenter = btnRect.left + btnRect.width / 2;
-  if (tipId === "summary-email") {
-    const caretRight = Math.max(
-      18,
-      Math.min(tipWidth - 28, Math.round(clampedViewportLeft + tipWidth - btnCenter - 6)),
-    );
-    tipEl.style.setProperty("--caret-x", `${caretRight}px`);
-  } else {
-    const caretLeft = Math.max(
-      18,
-      Math.min(tipWidth - 28, Math.round(btnCenter - clampedViewportLeft - 6)),
-    );
-    tipEl.style.setProperty("--caret-x", `${caretLeft}px`);
-  }
+function syncFloatingToolbarTip() {
+  syncClampedToolbarTip(toolbarEl, ctx);
 }
 
-function syncFloatingToolbarTip() {
-  if (!toolbarEl) return;
-  toolbarEl.querySelectorAll(".pf-qt-target-ring").forEach((el) => el.classList.remove("pf-qt-target-ring"));
-  const active = resolveActiveTip(ctx);
-  const existing = toolbarEl.querySelector<HTMLElement>(".pf-qt-float");
-  if (active !== "examples-collapsed" && active !== "summary-email") {
-    existing?.remove();
-    return;
+function stageDateShiftPreview(
+  dateKey: IntentDateKey,
+  amount: number,
+  unit: IntentShiftUnit,
+): {
+  ok: boolean;
+  message: string;
+  costDeltaSummary?: string;
+  cliffCount: number;
+  shiftedDeadlines: number;
+} {
+  const s = ctx.s;
+  const targetKey: ProjectDateKey =
+    dateKey === "filing" ? (pctActive(s) && s.base === "pct" ? "pctFiling" : "filing") : dateKey;
+  const baseDay =
+    targetKey === "pctFiling"
+      ? s.pctFiling.value
+      : targetKey === "filing"
+        ? s.directFiling.value
+        : targetKey === "priority"
+          ? (priorityDate(s) ?? s.priority.value)
+          : (grantDate(s) ?? s.grant.value);
+  if (!baseDay || !isDate(baseDay)) {
+    return {
+      ok: false,
+      message: `No valid baseline date is set for ${dateKey}.`,
+      cliffCount: 0,
+      shiftedDeadlines: 0,
+    };
   }
-  const anchorId = active === "examples-collapsed" ? "pf-examples-reveal" : "pf-summary-open";
-  const anchorBtn = document.getElementById(anchorId);
-  if (!anchorBtn || anchorBtn.hidden) {
-    existing?.remove();
-    return;
+  const shiftedDay =
+    unit === "d"
+      ? addDaysEngine(baseDay, amount)
+      : unit === "w"
+        ? addDaysEngine(baseDay, amount * 7)
+        : unit === "m"
+          ? addMonths(baseDay, amount)
+          : addMonths(baseDay, amount * 12);
+  if (!shiftedDay || !isPlausibleDate(shiftedDay)) {
+    return {
+      ok: false,
+      message: "Shifted date is outside valid bounds (1900-2199).",
+      cliffCount: 0,
+      shiftedDeadlines: 0,
+    };
   }
-  anchorBtn.classList.add("pf-qt-target-ring");
-  let tipEl = existing;
-  const newlyInserted = !tipEl || tipEl.dataset.tipId !== active;
-  if (newlyInserted) {
-    existing?.remove();
-    toolbarEl.insertAdjacentHTML("beforeend", renderQuickTipCard(active, "pf-qt-float"));
-    tipEl = toolbarEl.querySelector<HTMLElement>(".pf-qt-float");
+  if (ctx.s.mode !== "deadlines") {
+    ctx.s.mode = "deadlines";
+    ctx.s.dlView = "timeline";
+    recompute({ skipSave: true });
+  } else if (ctx.s.dlView !== "timeline") {
+    ctx.s.dlView = "timeline";
   }
-  if (tipEl) {
-    positionFloatingToolbarTip(tipEl, anchorBtn, active);
-    if (newlyInserted && typeof requestAnimationFrame === "function") {
-      const activeId = active;
-      requestAnimationFrame(() => {
-        const liveTip = toolbarEl.querySelector<HTMLElement>(`.pf-qt-float[data-tip-id="${activeId}"]`);
-        const liveBtn = document.getElementById(anchorId);
-        if (liveTip && liveBtn && !liveBtn.hidden) {
-          positionFloatingToolbarTip(liveTip, liveBtn, activeId);
-        }
-      });
-    }
-  }
+  if (!ctx.whatIf) ctx.whatIf = createWhatIfState(ctx.s, ctx.asOf, "day");
+  ctx.whatIf.session.previewDrag(targetKey, shiftedDay);
+  computeWhatIfDiffNow();
+  render({ skipSave: true });
+  const cliffs = ctx.whatIf.cliffs.length;
+  const diff = ctx.whatIf.diff;
+  const shifted = diff?.deadlineChanges.length ?? 0;
+  const costDeltaMinor = diff?.grandTotalDeltaMinor;
+  const costDeltaSummary =
+    costDeltaMinor !== undefined && diff
+      ? costDeltaMinor === 0
+        ? "No cost change"
+        : costDeltaMinor < 0
+          ? `Saves ${formatMinor(Math.abs(costDeltaMinor), diff.targetCurrency, diff.targetMinorUnitsPerMajor)}`
+          : `+${formatMinor(costDeltaMinor, diff.targetCurrency, diff.targetMinorUnitsPerMajor)}`
+      : undefined;
+  const msg = `Staged What-If: ${dateKey} -> ${shiftedDay}${costDeltaSummary ? ` (${costDeltaSummary})` : ""}${cliffs ? ` · ${cliffs} legal cliff${cliffs === 1 ? "" : "s"}` : ""}. Click Apply What-If to commit.`;
+  showToast(msg, false);
+  return {
+    ok: true,
+    message: msg,
+    costDeltaSummary,
+    cliffCount: cliffs,
+    shiftedDeadlines: shifted,
+  };
 }
 
 function replayQuickTips() {
@@ -1673,6 +1693,7 @@ function update(fn: (s: State) => void, opts: { compute?: boolean; deferRender?:
     }
   } else {
     ctx.whatIf = undefined;
+    ctx.guardrailPreview = undefined;
     recompute({ deferRender: opts.deferRender });
   }
 }
@@ -2524,6 +2545,16 @@ function act(el: HTMLElement, ev: Event) {
       }
       return;
     }
+    case "more-export-toggle": {
+      const listEl = document.getElementById("pf-more-export-list");
+      const toggleBtn = document.getElementById("pf-more-export-toggle");
+      if (listEl) {
+        const nextHidden = !listEl.hidden;
+        listEl.hidden = nextHidden;
+        toggleBtn?.setAttribute("aria-expanded", String(!nextHidden));
+      }
+      return;
+    }
     case "more-export":
       closeMoreMenu();
       moreBtnEl?.focus();
@@ -3060,6 +3091,91 @@ function act(el: HTMLElement, ev: Event) {
         s.attorney = true;
         s.open.attorney = true;
       });
+    case "enable-disclosure":
+      return update((s) => {
+        s.disclosure.on = true;
+        if (!s.disclosure.value) s.disclosure.value = ctx.asOf;
+        setFixedDateSpec(s, "disclosure", true, s.disclosure.value);
+      });
+    case "hero-toggle-route": {
+      captureUndoSnapshot();
+      const nextRoute = pctActive(ctx.s) ? "direct" : "pct";
+      update((s) => {
+        s.base = nextRoute;
+        if (nextRoute === "pct") s.open.npeMinimized = false;
+        syncLinkedDates(s);
+      });
+      showToast(`Switched filing route to ${nextRoute === "pct" ? "PCT National Phase" : "Direct Filing"}.`, true);
+      return;
+    }
+    case "hero-entity": {
+      const nextEntity = input.value as State["entity"];
+      if (nextEntity !== "standard" && nextEntity !== "small" && nextEntity !== "micro") return;
+      captureUndoSnapshot();
+      update((s) => {
+        s.entity = nextEntity;
+      });
+      showToast(`Entity tier set to ${nextEntity}.`, true);
+      return;
+    }
+    case "hero-horizon": {
+      const maxYr = Number.parseInt(input.value, 10);
+      if (!Number.isInteger(maxYr) || maxYr < 1 || maxYr > 20) return;
+      captureUndoSnapshot();
+      update((s) => {
+        s.years = Array.from({ length: maxYr }, (_, i) => i + 1);
+        if (!s.stages.includes("maintenance")) s.stages = [...s.stages, "maintenance"];
+      });
+      showToast(`Renewal horizon set to Years 1-${maxYr}.`, true);
+      return;
+    }
+    case "preview-trim-claims": {
+      if (!engine || !ctx.plan) return;
+      const clone: State = structuredClone(ctx.s);
+      clone.claims = 15;
+      if (clone.independent > 15) clone.independent = 15;
+      try {
+        const params = planParams(clone, ctx.asOf, ctx.rates, ctx.cat.epMembership);
+        const nextReport = planFees(params as unknown as UnifiedFeePlanParams, engine);
+        const curMinor = ctx.plan.grandTotalConvertedMinor;
+        const nextMinor = nextReport.grandTotalConvertedMinor;
+        const deltaText =
+          curMinor !== undefined && nextMinor !== undefined
+            ? nextMinor < curMinor
+              ? `Saves ${formatMinor(curMinor - nextMinor, ctx.plan.targetCurrency, ctx.plan.targetMinorUnitsPerMajor)}`
+              : nextMinor > curMinor
+                ? `+${formatMinor(nextMinor - curMinor, ctx.plan.targetCurrency, ctx.plan.targetMinorUnitsPerMajor)}`
+                : "No cost change"
+            : "Fetch FX to preview single-currency savings";
+        ctx.guardrailPreview = {
+          id: "trim-claims-15",
+          title: `Trim claims from ${ctx.s.claims} to 15`,
+          detail: "Removes EPO excess claim surcharges above 15 claims without changing offices or route.",
+          deltaText,
+          isCostUp: curMinor !== undefined && nextMinor !== undefined && nextMinor > curMinor,
+          applyAct: "apply-trim-claims",
+        };
+        render({ skipSave: true });
+      } catch {
+        // Ignore preview error if inputs are incomplete.
+      }
+      return;
+    }
+    case "apply-trim-claims": {
+      captureUndoSnapshot();
+      const prev = ctx.s.claims;
+      ctx.guardrailPreview = undefined;
+      update((s) => {
+        s.claims = 15;
+        if (s.independent > 15) s.independent = 15;
+      });
+      showToast(`Trimmed claims from ${prev} to 15.`, true);
+      return;
+    }
+    case "guardrail-dismiss":
+      ctx.guardrailPreview = undefined;
+      render({ skipSave: true });
+      return;
     case "enable-translation":
       return update((s) => {
         s.translation = true;
@@ -3574,6 +3690,26 @@ function act(el: HTMLElement, ev: Event) {
     }
     case "sum-download-ics":
       return downloadICS();
+    case "sum-export": {
+      if (!v) return;
+      if (v === "print") {
+        if (dialog.open) dialog.close();
+        exportFile("print", "toast");
+        return;
+      }
+      exportFile(v);
+      const labels: Record<string, string> = {
+        csv: "CSV",
+        md: "Markdown",
+        packet: "Review Packet (.html)",
+        ptplan: "Saved plan (.ptplan.json)",
+        ptnotes: "Saved notes (.ptnotes.json)",
+        json: "JSON",
+      };
+      summaryFeedback = `Exported ${labels[v] ?? v}.`;
+      renderSummaryModal();
+      return;
+    }
     case "whatif-snap": {
       if (!ctx.whatIf) ctx.whatIf = createWhatIfState(ctx.s, ctx.asOf, v as TimelineDragSnap);
       else ctx.whatIf.session.snap = v as TimelineDragSnap;
@@ -4119,6 +4255,9 @@ window.addEventListener("popstate", (ev) => {
 function closeMoreMenu() {
   if (moreMenuEl) moreMenuEl.hidden = true;
   if (moreBtnEl) moreBtnEl.setAttribute("aria-expanded", "false");
+  const exportList = document.getElementById("pf-more-export-list");
+  if (exportList) exportList.hidden = true;
+  document.getElementById("pf-more-export-toggle")?.setAttribute("aria-expanded", "false");
 }
 
 function requestReset() {
@@ -4238,7 +4377,9 @@ document.getElementById("pf-more-feedback")?.addEventListener("click", () => {
 // WAI-ARIA keyboard navigation for #pf-more-menu and [role="tablist"] controls.
 moreMenuEl?.addEventListener("keydown", (ev) => {
   if (!moreMenuEl || moreMenuEl.hidden) return;
-  const items = [...moreMenuEl.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')];
+  const items = [...moreMenuEl.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')].filter(
+    (el) => !el.closest("[hidden]"),
+  );
   if (!items.length) return;
   const idx = items.indexOf(document.activeElement as HTMLElement);
   if (ev.key === "ArrowDown") {
@@ -4379,6 +4520,134 @@ const commandPalette = createCommandPalette({
     },
     resetTips: () => replayQuickTips(),
     requestReset: () => requestReset(),
+    runSuggestion: (actionKey: ContextualSuggestion["actionKey"]) => {
+      switch (actionKey) {
+        case "enable-translation":
+          captureUndoSnapshot();
+          update((s) => {
+            s.translation = true;
+            s.open.attorney = true;
+          });
+          showToast("Translation estimates enabled.", true);
+          break;
+        case "review-excess-size":
+          ctx.s.open.entity = true;
+          if (ctx.s.open.settingsLayout === "off") ctx.s.open.settingsLayout = "sidebar";
+          render({ skipSave: true });
+          break;
+        case "lookup-fx":
+          void lookUpFX(true);
+          break;
+        case "apply-ep-recommended": {
+          const g = ctx.epGuidance ?? epPathGuidanceFor(ctx.s, ctx.cat.epMembership, undefined, ctx.asOf);
+          if (g.recommendedMode !== "undecided") {
+            captureUndoSnapshot();
+            update((s) => {
+              s.epMode = g.recommendedMode;
+            });
+            showToast(`Applied EP post-grant path: ${g.recommendedMode}.`, true);
+          }
+          break;
+        }
+        case "compare-ep":
+          if (ctx.s.mode !== "fees") switchTabMode("fees", true);
+          ctx.s.open.npeExpanded = true;
+          ctx.s.open.npeTab = "ep";
+          render({ skipSave: true });
+          break;
+        case "inspect-cliffs":
+        case "inspect-grace-timeline":
+          switchTabMode("deadlines", true);
+          ctx.s.dlView = "timeline";
+          render({ skipSave: true });
+          break;
+        case "mark-past-paid": {
+          captureUndoSnapshot();
+          const pastIds = (ctx.plan?.lines ?? [])
+            .filter((l) => l.included && l.dueDate && l.dueDate < ctx.asOf)
+            .map((l) => l.id);
+          update((s) => {
+            s.paidLines = [...new Set([...(s.paidLines ?? []), ...pastIds])];
+          });
+          showToast(`Marked ${pastIds.length} past-dated fee item${pastIds.length === 1 ? "" : "s"} as paid.`, true);
+          break;
+        }
+      }
+    },
+    previewIntent: (intent: ParsedIntent) => previewIntentDelta(ctx, intent, engine, ctx.rates),
+    runIntent: (intent: ParsedIntent) => {
+      if (intent.kind === "shiftDate") {
+        stageDateShiftPreview(intent.dateKey, intent.amount, intent.unit);
+        return;
+      }
+      if (intent.kind === "openCompare") {
+        if (ctx.s.mode !== "fees") switchTabMode("fees", true);
+        ctx.s.open.npeExpanded = true;
+        ctx.s.open.npeMinimized = false;
+        ctx.s.open.npeTab = intent.tab;
+        if (ctx.s.open.feeLens === "compare") ctx.s.open.feeLens = "offices";
+        render();
+        return;
+      }
+      captureUndoSnapshot();
+      switch (intent.kind) {
+        case "addOffices":
+          update((s) => {
+            for (const code of intent.offices) addOffice(s, code);
+          });
+          showToast(`Added ${intent.offices.join(", ")}.`, true);
+          break;
+        case "removeOffices":
+          update((s) => {
+            setOffices(
+              s,
+              s.offices.filter((o) => !intent.offices.includes(o)),
+            );
+          });
+          showToast(`Removed ${intent.offices.join(", ")}.`, true);
+          break;
+        case "setCurrency":
+          update((s) => {
+            if (s.target !== intent.currency) s.manualRates = {};
+            s.target = intent.currency;
+          });
+          showToast(`Target currency switched to ${intent.currency}.`, true);
+          break;
+        case "setEntity":
+          update((s) => {
+            s.entity = intent.entity;
+          });
+          showToast(`Entity tier set to ${intent.entity}.`, true);
+          break;
+        case "setHorizonYears":
+          update((s) => {
+            s.years = Array.from({ length: intent.years }, (_, i) => i + 1);
+          });
+          showToast(`Fee horizon set to Years 1-${intent.years}.`, true);
+          break;
+        case "setRoute":
+          update((s) => {
+            s.base = intent.route;
+            if (intent.route === "pct") s.open.npeMinimized = false;
+            syncLinkedDates(s);
+          });
+          showToast(`Switched filing route to ${intent.route === "pct" ? "PCT National Phase" : "Direct Filing"}.`, true);
+          break;
+        case "setEpMode":
+          update((s) => {
+            s.epMode = intent.mode;
+          });
+          showToast(`EP post-grant path updated.`, true);
+          break;
+        case "toggleEstimate":
+          update((s) => {
+            if (intent.target === "attorney") s.attorney = intent.enable;
+            else s.translation = intent.enable;
+          });
+          showToast(intent.label + ".", true);
+          break;
+      }
+    },
   },
 });
 if (moreMenuEl && !document.getElementById("pf-cmdk-open")) {
@@ -4410,6 +4679,7 @@ if (moreMenuEl && !document.getElementById("pf-tips-reset")) {
   else moreMenuEl.appendChild(tipsBtn);
 }
 window.addEventListener("resize", () => syncFloatingToolbarTip());
+document.addEventListener("close", () => syncFloatingToolbarTip(), true);
 // Fullscreen mode (modeled on Drivewell Benchwork): native Fullscreen API with CSS viewport-fill fallback.
 function syncViewportMeasurements() {
   const wrap = mainEl.querySelector<HTMLElement>(".pf-tl-canvas-wrap");
@@ -4672,6 +4942,7 @@ dialog.addEventListener("close", () => {
   if (wasNotesModal && ctx.cat) {
     render({ skipSave: true });
   }
+  syncFloatingToolbarTip();
   const opener = lastDialogOpener;
   lastDialogOpener = null;
   if (opener?.isConnected) opener.focus({ preventScroll: true });
@@ -4874,6 +5145,12 @@ window.addEventListener("focus", () => {
     // Skip persisting untouched cold defaults so tomorrow's rollover never triggers a false restored banner.
     const shouldSkipColdSave = !hydratedFromHash && !initialLoad.restoredNonDefault && !initialLoad.sanitizedNotice && lastSavedStateJSON === undefined;
     recompute({ skipSave: shouldSkipColdSave });
+    registerWebMCPTools({
+      getCtx: () => ctx,
+      getEngineData: () => engine,
+      buildRates: () => buildRates(),
+      stageDateShiftPreview,
+    });
   } catch (e) {
     mainEl.innerHTML = `<div class="pf-callout error" role="alert">The tool could not load its data: ${esc(e instanceof Error ? e.message : String(e))}. Reload the page to try again.</div>`;
   } finally {

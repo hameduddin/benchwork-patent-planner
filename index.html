@@ -51,8 +51,8 @@
             <button type="button" class="pf-more-item" data-act="more-share-link" role="menuitem"><span>Copy share link</span><span class="pf-more-meta">#plan=</span></button>
             <button type="button" class="pf-more-item" data-act="more-import" role="menuitem"><span>Import plan / notes…</span><span class="pf-more-meta">.ptplan</span></button>
             <div class="pf-more-sep" role="separator"></div>
-            <div role="group" aria-labelledby="pf-more-export-label">
-              <div class="pf-more-group" id="pf-more-export-label">Export</div>
+            <button type="button" class="pf-more-item" id="pf-more-export-toggle" role="menuitem" aria-expanded="false" aria-controls="pf-more-export-list" data-act="more-export-toggle"><span>Export files</span><span class="pf-more-meta">8 formats &#9662;</span></button>
+            <div id="pf-more-export-list" class="pf-more-sub-list" role="group" aria-label="Export" hidden>
               <button type="button" class="pf-more-item" data-act="more-export" data-v="csv" role="menuitem"><span>CSV</span><span class="pf-more-meta">.csv</span></button>
               <button type="button" class="pf-more-item" data-act="more-export" data-v="md" role="menuitem"><span>Markdown</span><span class="pf-more-meta">.md</span></button>
               <button type="button" class="pf-more-item" data-act="more-export" data-v="ics" role="menuitem"><span>Calendar (.ics)</span><span class="pf-more-meta">.ics</span></button>

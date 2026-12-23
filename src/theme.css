@@ -13,6 +13,18 @@
   --warn-text: #9a3412;
   --error-text: #b91c1c;
   --good-text: #15803d;
+  --intent-verified: #15803d;
+  --intent-verified-bg: #dcfce7;
+  --intent-cliff: #b91c1c;
+  --intent-cliff-bg: #fee2e2;
+  --intent-surcharge: #9a3412;
+  --intent-surcharge-bg: #ffedd5;
+  --intent-savings: #0f6b6e;
+  --intent-savings-bg: #e6f2f2;
+  --intent-advisory: #4f46e5;
+  --intent-advisory-bg: #eef2ff;
+  --intent-private: #7c3aed;
+  --intent-private-bg: #f3e8ff;
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: light;
@@ -30,6 +42,18 @@
   --warn-text: #fbbf24;
   --error-text: #fca5a5;
   --good-text: #4ade80;
+  --intent-verified: #4ade80;
+  --intent-verified-bg: rgba(74, 222, 128, 0.14);
+  --intent-cliff: #fca5a5;
+  --intent-cliff-bg: rgba(248, 113, 113, 0.16);
+  --intent-surcharge: #fbbf24;
+  --intent-surcharge-bg: rgba(251, 191, 36, 0.14);
+  --intent-savings: #4ecdc4;
+  --intent-savings-bg: rgba(78, 205, 196, 0.14);
+  --intent-advisory: #a5b4fc;
+  --intent-advisory-bg: rgba(129, 140, 248, 0.16);
+  --intent-private: #c4b5fd;
+  --intent-private-bg: rgba(167, 139, 250, 0.16);
   color-scheme: dark;
 }
 

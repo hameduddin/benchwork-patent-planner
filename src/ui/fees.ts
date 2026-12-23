@@ -165,9 +165,31 @@ function renderReactiveGuardrail(ctx: Ctx): string {
     const sumMinor = excessLines.reduce((acc, l) => acc + (l.convertedMinor ?? (l.currency === t ? l.amountMinor : 0)), 0);
     const offices = [...new Set(excessLines.map((l) => l.office))].join(", ");
     const amtText = allConv && sumMinor > 0 ? ` (${formatMinor(sumMinor, t, m)})` : "";
+    const hasEpClaimSurcharge = excessLines.some(
+      (l) => l.office === "EP" && /claim/i.test(`${l.id} ${l.label}`),
+    );
+    const trimPreviewBtn =
+      hasEpClaimSurcharge && s.claims > 15
+        ? `<button type="button" class="pf-btn" data-act="preview-trim-claims">Preview 15 claims</button>`
+        : "";
     blocks.push(`<div class="pf-guardrail pf-guardrail-info" data-testid="excess-size-guardrail" role="note">
       <span><strong>Threshold surcharge active (${esc(offices)}):</strong> ${excessLines.length} excess claim or size fee item${excessLines.length === 1 ? "" : "s"} triggered${esc(amtText)}.</span>
-      <button type="button" class="pf-linkbtn" data-act="focus-entity">Review claims &amp; size</button>
+      <span class="pf-row pf-wrap">${trimPreviewBtn}<button type="button" class="pf-linkbtn" data-act="focus-entity">Review claims &amp; size</button></span>
+    </div>`);
+  }
+  if (ctx.guardrailPreview) {
+    const gp = ctx.guardrailPreview;
+    blocks.push(`<div class="pf-guardrail-preview" data-testid="guardrail-preview" role="status">
+      <span class="pf-row pf-wrap">
+        <strong>Supervisory preview:</strong>
+        <span>${esc(gp.title)}</span>
+        <span class="pf-guardrail-delta${gp.isCostUp ? " cost-up" : ""}">${esc(gp.deltaText)}</span>
+        <span class="pf-muted pf-small">${esc(gp.detail)}</span>
+      </span>
+      <span class="pf-row pf-wrap">
+        <button type="button" class="pf-btn on" data-act="${esc(gp.applyAct)}"${gp.applyValue ? ` data-v="${esc(gp.applyValue)}"` : ""}>Apply</button>
+        <button type="button" class="pf-btn" data-act="guardrail-dismiss">Dismiss</button>
+      </span>
     </div>`);
   }
   return blocks.join("");
@@ -395,14 +417,41 @@ function banner(ctx: Ctx): string {
     ? `<div class="pf-guardrail" data-testid="missing-renewals-notice" role="note"><span>Maintenance/renewal fees are not included for ${esc(missingRenewalOffices.join(", "))} because no direct filing date is set (enter a jurisdiction-specific filing date to include renewals, or add EP to cover via European Patent).</span></div>`
     : "";
 
+  const maxYear = s.years.length ? Math.max(...s.years) : 0;
+  const horizonOptions = [5, 10, 15, 20];
+  const sortedYears = [...s.years].sort((a, b) => a - b);
+  const isContiguousPreset =
+    horizonOptions.includes(maxYear) &&
+    sortedYears.length === maxYear &&
+    sortedYears.every((y, i) => y === i + 1);
+  const horizonLabel =
+    sortedYears.length === 0
+      ? "No renewals"
+      : isContiguousPreset
+        ? `${maxYear} yr horizon`
+        : `${sortedYears.length} custom yr${sortedYears.length === 1 ? "" : "s"}`;
+  const heroPills = `<div class="pf-hero-pills" role="group" aria-label="Quick plan controls">
+    <button type="button" class="pf-hero-pill-btn" data-act="hero-toggle-route" title="Click to switch between Direct Filing and PCT National Phase">${esc(routeLabel)}${plan.pctISA ? ` (ISA/${esc(plan.pctISA)})` : ""} <span class="pf-pill-caret" aria-hidden="true">&#8644;</span></button>
+    <select class="pf-hero-pill-select" data-act="hero-entity" aria-label="Quick entity tier">
+      <option value="standard"${s.entity === "standard" ? " selected" : ""}>Standard entity</option>
+      <option value="small"${s.entity === "small" ? " selected" : ""}>Small entity</option>
+      <option value="micro"${s.entity === "micro" ? " selected" : ""}>Micro entity</option>
+    </select>
+    <select class="pf-hero-pill-select" data-act="hero-horizon" aria-label="Quick renewal horizon">
+      ${!isContiguousPreset ? `<option value="" selected>${esc(horizonLabel)}</option>` : ""}
+      ${horizonOptions.map((yr) => `<option value="${yr}"${isContiguousPreset && maxYear === yr ? " selected" : ""}>${yr} yr horizon</option>`).join("")}
+    </select>
+  </div>`;
+
   return `<section class="pf-banner pf-hero-v2" id="pf-hero-card">
     <div class="pf-hero-top">
       <div class="pf-hero-left">
         <div class="pf-hero-kicker">
           <span>Combined Estimate</span>
           <span>&middot;</span>
-          <span>${esc(routeLabel)}${plan.pctISA ? ` (ISA/${esc(plan.pctISA)})` : ""} (${esc(officeCountLabel)})</span>
+          <span>${esc(officeCountLabel)}</span>
         </div>
+        ${heroPills}
         ${totalBlock}
       </div>
       <div class="pf-hero-split">${splitParts.join("")}</div>
@@ -731,10 +780,9 @@ function lineRow(ctx: Ctx, l: PlanLine): string {
     `${officeLabel(l.office)} · ${cleanUiText(l.label)}`,
     "pf-note-badge-sm",
   );
-  const paidToggle =
-    !excluded && (isPastDated || paid)
-      ? `<label class="pf-check pf-small pf-paid-toggle"><input type="checkbox" data-act="toggle-paid" data-v="${esc(l.id)}"${paid ? " checked" : ""}/> <span>Already paid</span></label>`
-      : "";
+  const paidToggle = !excluded
+    ? `<label class="pf-check pf-small pf-paid-toggle"><input type="checkbox" data-act="toggle-paid" data-v="${esc(l.id)}"${paid ? " checked" : ""}/> <span>${isPastDated || paid ? "Already paid" : "Paid"}</span></label>`
+    : "";
   const metaParts = [esc(STAGE_SHORT[l.stage] ?? l.stage)];
   if (l.yearNumber) metaParts.push(`Y${esc(l.yearNumber)}`);
   if (l.dueDate) metaParts.push(esc(prettyDate(l.dueDate)));

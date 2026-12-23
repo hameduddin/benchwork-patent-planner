@@ -28,6 +28,16 @@ import type {
 
 export type * from "./types.ts";
 export { computeDeadlines, planFees, knownFeeOffices } from "./service.ts";
+export { parseIntentQuery, computeContextualSuggestions } from "./intentParser.ts";
+export type {
+  IntentDateKey,
+  IntentShiftUnit,
+  IntentEntity,
+  IntentEPMode,
+  ParsedIntent,
+  ContextualSuggestionInput,
+  ContextualSuggestion,
+} from "./intentParser.ts";
 export {
   parseCLIArgs,
   runCLI,

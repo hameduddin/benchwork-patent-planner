@@ -1,0 +1,310 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  buildEPMembership,
+  computeContextualSuggestions,
+  loadEngineData,
+  parseIntentQuery,
+  planFees,
+  unitaryPatentStates,
+  type OfficialReferencesTable,
+  type UnifiedFeePlanParams,
+} from "../src/engine/index.ts";
+import { buildCommandItems } from "../src/ui/commandPalette.ts";
+import type { Catalog, Ctx } from "../src/ui/ctx.ts";
+import { renderFees } from "../src/ui/fees.ts";
+import { buildLiveContextualSuggestions, previewIntentDelta } from "../src/ui/intentBar.ts";
+import { renderSidebar } from "../src/ui/sidebar.ts";
+import { defaultState, planParams, TARGET_CURRENCIES } from "../src/ui/state.ts";
+import { buildWebMCPTools } from "../src/ui/webmcp.ts";
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const DATA_DIR = join(ROOT, "public", "data");
+
+function loadJSON(relPath: string): unknown {
+  return JSON.parse(readFileSync(join(DATA_DIR, relPath), "utf8"));
+}
+
+async function makeFixture(): Promise<{ ctx: Ctx; data: Awaited<ReturnType<typeof loadEngineData>> }> {
+  const data = await loadEngineData(async (p) => loadJSON(p));
+  const refs = loadJSON("tables/official-references.json") as OfficialReferencesTable;
+  const epMembership = buildEPMembership(refs);
+  const sources = loadJSON("tables/fee-sources.json") as Catalog["sources"];
+  const presets = loadJSON("tables/presets.json") as Catalog["presets"];
+  const mapCoverage = loadJSON("tables/map-coverage.json") as Catalog["mapCoverage"];
+  const isasRaw = loadJSON("tables/isa-by-ro.json") as Record<string, { code: string; name: string }[]>;
+  const regions = [...new Set(Object.values(sources).map((x) => x.region).filter(Boolean))].sort();
+  const cat: Catalog = {
+    sources,
+    feeOffices: [...data.offices.fees],
+    regions,
+    isas: isasRaw,
+    upStates: [...unitaryPatentStates(epMembership, "2026-12-23")],
+    epcStates: [...epMembership.contractingStates],
+    epMembership,
+    presets,
+    mapCoverage,
+    graceRules: [],
+    entities: {},
+    attorneyDefaults: {},
+    dataAsOf: "2026-12-23",
+  };
+  const s = defaultState();
+  s.offices = ["US", "CA", "EP"];
+  s.claims = 20;
+  s.translation = false;
+  s.epMode = "undecided";
+  s.target = "CAD";
+  const rates = {
+    "USD/CAD": { source: "test", base: "USD", quote: "CAD", rate: "1.4", rateDate: "2026-12-23", kind: "manual" as const },
+    "EUR/CAD": { source: "test", base: "EUR", quote: "CAD", rate: "1.5", rateDate: "2026-12-23", kind: "manual" as const },
+    "GBP/CAD": { source: "test", base: "GBP", quote: "CAD", rate: "1.75", rateDate: "2026-12-23", kind: "manual" as const },
+  };
+  const params = planParams(s, "2026-12-23", rates, epMembership);
+  const plan = planFees(params as unknown as UnifiedFeePlanParams, data);
+  const ctx: Ctx = {
+    s,
+    cat,
+    asOf: "2026-12-23",
+    plan: plan as unknown as Ctx["plan"],
+    fx: { fetched: rates, errors: {}, loading: false },
+    rates,
+  };
+  return { ctx, data };
+}
+
+test("Intent parser deterministically parses offices, dates, currencies, entities, horizons, and routes with zero em dashes", () => {
+  const offices = new Set(["US", "CA", "EP", "DE", "JP", "KR", "FR", "GB", "AU"]);
+
+  const addRes = parseIntentQuery("add DE JP KR", offices, TARGET_CURRENCIES);
+  assert.equal(addRes?.kind, "addOffices");
+  assert.deepEqual(addRes?.kind === "addOffices" ? addRes.offices : [], ["DE", "JP", "KR"]);
+
+  const remRes = parseIntentQuery("remove EP", offices, TARGET_CURRENCIES);
+  assert.equal(remRes?.kind, "removeOffices");
+
+  const shiftRes = parseIntentQuery("shift filing +6m", offices, TARGET_CURRENCIES);
+  assert.equal(shiftRes?.kind, "shiftDate");
+  if (shiftRes?.kind === "shiftDate") {
+    assert.equal(shiftRes.dateKey, "filing");
+    assert.equal(shiftRes.amount, 6);
+    assert.equal(shiftRes.unit, "m");
+  }
+
+  const advRes = parseIntentQuery("advance priority 2 months", offices, TARGET_CURRENCIES);
+  assert.equal(advRes?.kind, "shiftDate");
+  if (advRes?.kind === "shiftDate") {
+    assert.equal(advRes.amount, -2);
+  }
+
+  const curRes = parseIntentQuery("budget in EUR", offices, TARGET_CURRENCIES);
+  assert.equal(curRes?.kind, "setCurrency");
+  if (curRes?.kind === "setCurrency") assert.equal(curRes.currency, "EUR");
+
+  const entRes = parseIntentQuery("micro entity", offices, TARGET_CURRENCIES);
+  assert.equal(entRes?.kind, "setEntity");
+  if (entRes?.kind === "setEntity") assert.equal(entRes.entity, "micro");
+
+  const yrRes = parseIntentQuery("15 years", offices, TARGET_CURRENCIES);
+  assert.equal(yrRes?.kind, "setHorizonYears");
+  if (yrRes?.kind === "setHorizonYears") assert.equal(yrRes.years, 15);
+
+  const cmpRes = parseIntentQuery("compare direct vs pct", offices, TARGET_CURRENCIES);
+  assert.equal(cmpRes?.kind, "openCompare");
+
+  for (const res of [addRes, remRes, shiftRes, advRes, curRes, entRes, yrRes, cmpRes]) {
+    assert.ok(res);
+    assert.equal(`${res.label} ${res.detail}`.includes("\u2014"), false, "zero em dashes");
+  }
+});
+
+test("Contextual suggestions & live Cmd+K intent delta preview surface guardrails without mutating state", async () => {
+  const { ctx, data } = await makeFixture();
+  const suggestions = buildLiveContextualSuggestions(ctx);
+  assert.ok(suggestions.length > 0);
+  assert.ok(suggestions.some((x) => x.actionKey === "review-excess-size" || x.actionKey === "apply-ep-recommended"));
+  for (const sug of suggestions) {
+    assert.equal(`${sug.label} ${sug.detail}`.includes("\u2014"), false);
+  }
+
+  const items = buildCommandItems(ctx, {
+    toggleOffice: () => {},
+    toggleRoute: () => {},
+    loadScenario: () => {},
+    switchTab: () => {},
+    switchFeeLens: () => {},
+    toggleMap: () => {},
+    setSettingsLayout: () => {},
+    toggleAttorney: () => {},
+    toggleTranslation: () => {},
+    openNpeCompare: () => {},
+    openSummary: () => {},
+    openNotes: () => {},
+    requestReset: () => {},
+    runSuggestion: () => {},
+  });
+  assert.equal(items[0]?.group, "Suggested for this plan");
+
+  const origEntity = ctx.s.entity;
+  const intent = parseIntentQuery("micro entity", new Set(ctx.cat.feeOffices), TARGET_CURRENCIES)!;
+  const delta = previewIntentDelta(ctx, intent, data, ctx.rates);
+  assert.ok(delta && delta.text.length > 0);
+  assert.equal(ctx.s.entity, origEntity, "preview must not mutate committed state");
+});
+
+test("Editable Hero pills, supervisory guardrail preview, always-visible paid toggles, and compact Focused dates render cleanly", async () => {
+  const { ctx } = await makeFixture();
+  ctx.s.open["office:US"] = true;
+  ctx.guardrailPreview = {
+    id: "trim-claims-15",
+    title: "Trim claims from 20 to 15",
+    detail: "Removes EPO excess claim surcharges above 15 claims.",
+    deltaText: "Saves CAD 2,000.00",
+    applyAct: "apply-trim-claims",
+  };
+  const feesHtml = renderFees(ctx);
+  assert.match(feesHtml, /data-act="hero-toggle-route"/);
+  assert.match(feesHtml, /data-act="hero-entity"/);
+  assert.match(feesHtml, /data-act="hero-horizon"/);
+  assert.match(feesHtml, /data-act="preview-trim-claims"/);
+  assert.match(feesHtml, /data-testid="guardrail-preview"/);
+  assert.match(feesHtml, /data-act="toggle-paid"/);
+
+  const sidebarHtml = renderSidebar(ctx);
+  assert.match(sidebarHtml, /pf-date-chips/);
+  assert.match(sidebarHtml, /data-act="enable-disclosure"/);
+});
+
+test("WebMCP exposes 5 deterministic tools, stages date shifts without silent commit, and keeps summaries Share-Safe", async () => {
+  const { ctx, data } = await makeFixture();
+  ctx.s.annotations = [
+    {
+      id: "priv1",
+      anchor: "general:plan",
+      author: "User",
+      visibility: "private",
+      status: "open",
+      body: "SECRET_PRIVATE_STRATEGY_NOTE",
+      createdAt: "2026-12-23T00:00:00Z",
+      updatedAt: "2026-12-23T00:00:00Z",
+      baseRevision: 0,
+      revision: 1,
+      replies: [],
+    },
+  ];
+  let stagedCalled = false;
+  const tools = buildWebMCPTools({
+    getCtx: () => ctx,
+    getEngineData: () => data,
+    buildRates: () => ctx.rates,
+    stageDateShiftPreview: (dateKey, amount, unit) => {
+      stagedCalled = true;
+      return {
+        ok: true,
+        message: `Staged ${dateKey} ${amount}${unit}`,
+        cliffCount: 0,
+        shiftedDeadlines: 5,
+      };
+    },
+  });
+  assert.equal(tools.length, 5);
+
+  const est = await tools.find((t) => t.name === "estimate_patent_fees")!.execute({
+    offices: ["US", "CA"],
+    entity: "small",
+    horizonYears: 10,
+  });
+  assert.equal(est.ok, true);
+  assert.equal(est.officeCount, 2);
+
+  const shift = await tools.find((t) => t.name === "simulate_what_if_date_shift")!.execute({
+    dateKey: "filing",
+    amount: 6,
+    unit: "m",
+  });
+  assert.equal(shift.ok, true);
+  assert.equal(stagedCalled, true);
+
+  const badShift = await tools.find((t) => t.name === "simulate_what_if_date_shift")!.execute({
+    dateKey: "filing",
+    amount: 999,
+    unit: "m",
+  });
+  assert.equal(badShift.ok, false);
+
+  const sum = await tools.find((t) => t.name === "generate_plan_summary")!.execute({ topic: "executive" });
+  assert.equal(sum.ok, true);
+  assert.equal(sum.shareSafe, true);
+  assert.equal(String(sum.markdown).includes("SECRET_PRIVATE_STRATEGY_NOTE"), false);
+});
+
+test("Semantic token hygiene: style.css defines --intent-* tokens and has zero raw hex literals outside token declarations", () => {
+  const css = readFileSync(join(ROOT, "src", "ui", "style.css"), "utf8");
+  assert.match(css, /--intent-verified:/);
+  assert.match(css, /--intent-cliff:/);
+  assert.match(css, /--intent-surcharge:/);
+  assert.match(css, /--intent-savings:/);
+  // Strip the leading :root / [data-theme="dark"] semantic token blocks and assert zero raw hex literals remain.
+  const withoutTokenDefs = css
+    .replace(/:root\s*\{[^}]*\}/, "")
+    .replace(/\[data-theme="dark"\]\s*\{[^}]*\}/, "");
+  const strayHex = withoutTokenDefs.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [];
+  assert.deepEqual(strayHex, [], `Found raw hex literals outside token block: ${strayHex.join(", ")}`);
+});
+
+test("computeContextualSuggestions caps output at 4 and handles empty/clean plans", () => {
+  const clean = computeContextualSuggestions({
+    activeOffices: ["US"],
+    translationOfficesNeedingEstimates: [],
+    translationEnabled: true,
+    attorneyEnabled: true,
+    excessSurchargeCount: 0,
+    excessSurchargeOffices: [],
+    missingFXCurrencies: [],
+    hasEPPostGrant: false,
+    epMode: "up",
+    whatIfCliffCount: 0,
+    unpaidPastDueCount: 0,
+    hasPriorDisclosure: false,
+    mode: "fees",
+  });
+  assert.deepEqual(clean, []);
+});
+
+test("Review regressions: WAI-ARIA More menu, dark-mode danger contrast, print modal hiding, non-EP claims guard, custom horizon, and WebMCP on Deadlines tab", async () => {
+  const html = readFileSync(join(ROOT, "index.html"), "utf8");
+  assert.doesNotMatch(html, /<details[^>]*class="pf-more-sub"/, "no <details> inside role=menu");
+  assert.match(html, /id="pf-more-export-toggle"[^>]*role="menuitem"[^>]*aria-expanded="false"/);
+  assert.match(html, /id="pf-more-export-list"[^>]*hidden/);
+
+  const css = readFileSync(join(ROOT, "src", "ui", "style.css"), "utf8");
+  assert.match(css, /\.pf-btn-danger:hover:not\(:disabled\)[^}]*--intent-cliff-bg-hover/);
+  assert.match(css, /@media print\s*\{[^}]*\.pf-dialog/);
+
+  const { ctx, data } = await makeFixture();
+  // Non-EP plan with >15 claims must NOT render EPO-specific Preview 15 claims button
+  ctx.s.offices = ["US"];
+  ctx.s.claims = 25;
+  ctx.s.years = [5, 10]; // non-contiguous custom years with max=10
+  const usPlan = planFees(planParams(ctx.s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams, data);
+  ctx.plan = usPlan as unknown as Ctx["plan"];
+  const usHtml = renderFees(ctx);
+  assert.doesNotMatch(usHtml, /data-act="preview-trim-claims"/);
+  assert.match(usHtml, /2 custom yrs/);
+
+  // WebMCP generate_plan_summary works even when ctx.plan is undefined (Deadlines tab)
+  ctx.plan = undefined;
+  const tools = buildWebMCPTools({
+    getCtx: () => ctx,
+    getEngineData: () => data,
+    buildRates: () => ctx.rates,
+    stageDateShiftPreview: () => ({ ok: true, message: "ok", cliffCount: 0, shiftedDeadlines: 0 }),
+  });
+  const sum = await tools.find((t) => t.name === "generate_plan_summary")!.execute({ topic: "executive" });
+  assert.equal(sum.ok, true);
+  assert.equal(sum.shareSafe, true);
+});

@@ -328,6 +328,9 @@ function dates(ctx: Ctx, forceOpen = false): string {
       value: s.pctFiling.value,
     });
   }
+  const focusedCompactDates = !forceOpen && s.open.sidebarDensity !== "all";
+  const dateChips: string[] = [];
+
   if (hasPreGrant(s)) {
     const synced = s.base === "direct" && s.syncPriority && s.directFiling.on;
     if (synced || s.priority.on) set++;
@@ -347,15 +350,34 @@ function dates(ctx: Ctx, forceOpen = false): string {
       grantSpec?.mode === "Linked"
         ? ` <span class="pf-tag">Linked: ${esc(grantSpec.anchor === "pctFiling" ? "PCT filing" : grantSpec.anchor)} ${Number(grantSpec.offsetValue) >= 0 ? "+" : ""}${esc(String(grantSpec.offsetValue))}${esc(grantSpec.offsetUnit)}</span>`
         : "";
-    out += dateRow({
-      key: "grant",
-      title: "Grant Date",
-      help: "Expected or actual grant date; drives renewals, EPO validation and post-grant remedies. Defaults to 3 years after filing.",
-      on: s.grant.on,
-      value: s.grant.value,
-      checkDemo: "toggle-grant-date",
-      extra: `<div class="pf-row pf-wrap"><button type="button" class="pf-linkbtn" data-act="grant-default">Set to filing + 3 yr</button>${grantLinkBadge}</div>`,
-    });
+    if (focusedCompactDates && !s.grant.on && !s.open.dateGrantExpanded) {
+      dateChips.push(
+        `<button type="button" class="pf-date-chip" data-act="toggle-open" data-v="dateGrantExpanded" title="Click to add an expected Grant Date">+ Grant date</button>`,
+      );
+    } else {
+      out += dateRow({
+        key: "grant",
+        title: "Grant Date",
+        help: "Expected or actual grant date; drives renewals, EPO validation and post-grant remedies. Defaults to 3 years after filing.",
+        on: s.grant.on,
+        value: s.grant.value,
+        checkDemo: "toggle-grant-date",
+        extra: `<div class="pf-row pf-wrap"><button type="button" class="pf-linkbtn" data-act="grant-default">Set to filing + 3 yr</button>${grantLinkBadge}</div>`,
+      });
+    }
+  }
+  if (focusedCompactDates && !s.disclosure.on && !s.open.popDatesExtra) {
+    dateChips.push(
+      `<button type="button" class="pf-date-chip" data-act="enable-disclosure" title="Add a prior disclosure or planned launch date to check grace periods">+ Prior disclosure</button>`,
+    );
+  }
+  if (focusedCompactDates && !s.publication.on && !s.open.popDatesExtra) {
+    dateChips.push(
+      `<button type="button" class="pf-date-chip" data-act="toggle-open" data-v="popDatesExtra" title="Configure early publication, relative cascades, or office-specific dates">+ Publication / office dates</button>`,
+    );
+  }
+  if (dateChips.length) {
+    out += `<div class="pf-date-chips" role="group" aria-label="Compact date controls">${dateChips.join("")}</div>`;
   }
   const disclosureBlock = dateRow({
     key: "disclosure",

@@ -133,6 +133,16 @@ export interface Ctx {
   };
   /** Transient bottom toast with optional 1-click Undo snapshot. */
   toast?: { message: string; canUndo?: boolean };
+  /** Active supervisory guardrail preview (e.g. previewing claim trim or EP path before applying). */
+  guardrailPreview?: {
+    id: string;
+    title: string;
+    detail: string;
+    deltaText: string;
+    isCostUp?: boolean;
+    applyAct: string;
+    applyValue?: string;
+  };
   /** Contextual Quick Tips session state (1-at-a-time queue + dismissed set). */
   tips?: TipsSessionState;
 }

@@ -1,6 +1,12 @@
+import type { ContextualSuggestion, ParsedIntent } from "../engine/index.ts";
 import type { Ctx } from "./ctx.ts";
 import { EXAMPLE_PLANS } from "./examples.ts";
 import { esc } from "./html.ts";
+import {
+  buildLiveContextualSuggestions,
+  parsePaletteIntent,
+  type IntentPreviewDelta,
+} from "./intentBar.ts";
 import { pctActive, type State } from "./state.ts";
 
 export interface CommandItem {
@@ -9,6 +15,7 @@ export interface CommandItem {
   label: string;
   detail?: string;
   badge?: string;
+  deltaBadge?: IntentPreviewDelta;
   active?: boolean;
   keywords?: string;
   run: () => void;
@@ -29,6 +36,9 @@ export interface CommandPaletteActions {
   openNotes: () => void;
   resetTips?: () => void;
   requestReset: () => void;
+  runSuggestion?: (actionKey: ContextualSuggestion["actionKey"]) => void;
+  runIntent?: (intent: ParsedIntent) => void;
+  previewIntent?: (intent: ParsedIntent) => IntentPreviewDelta | undefined;
 }
 
 export interface ShortcutCheckInput {
@@ -112,7 +122,24 @@ export function buildCommandItems(ctx: Ctx, actions: CommandPaletteActions): Com
   const layout = s.open.settingsLayout === "full" || s.open.settingsLayout === "off" ? s.open.settingsLayout : "sidebar";
   const lens = s.open.feeLens === "years" || s.open.feeLens === "compare" || s.open.feeLens === "notes" ? s.open.feeLens : "offices";
 
+  const suggestedItems: CommandItem[] = actions.runSuggestion
+    ? buildLiveContextualSuggestions(ctx).map((sug) => ({
+        id: sug.id,
+        group: "Suggested for this plan",
+        label: sug.label,
+        detail: sug.detail,
+        badge: sug.badge,
+        deltaBadge:
+          sug.intent === "cliff" || sug.intent === "surcharge" || sug.intent === "savings"
+            ? { text: sug.badge, tone: sug.intent }
+            : undefined,
+        keywords: `suggested next recommended ${sug.label} ${sug.detail} ${sug.badge}`,
+        run: () => actions.runSuggestion?.(sug.actionKey),
+      }))
+    : [];
+
   const items: CommandItem[] = [
+    ...suggestedItems,
     {
       id: "route-toggle",
       group: "Actions",
@@ -334,7 +361,7 @@ export function createCommandPalette(opts: {
   dlg.setAttribute("aria-label", "Command palette");
   dlg.innerHTML = `<div class="pf-cmdk-head">
       <svg class="pf-cmdk-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="6"></circle><path d="m14 14 4 4"></path></svg>
-      <input id="pf-cmdk-input" class="pf-cmdk-input" type="search" role="combobox" aria-expanded="true" aria-controls="pf-cmdk-list" aria-autocomplete="list" placeholder="Type a command, office, or scenario…" autocomplete="off" spellcheck="false"/>
+      <input id="pf-cmdk-input" class="pf-cmdk-input" type="search" role="combobox" aria-expanded="true" aria-controls="pf-cmdk-list" aria-autocomplete="list" placeholder="Type a command or intent (e.g. add DE JP, shift filing +6m, EUR)…" autocomplete="off" spellcheck="false"/>
       <button type="button" class="pf-cmdk-close" id="pf-cmdk-close" aria-label="Close command palette" title="Close (Esc)">Esc</button>
     </div>
     <div id="pf-cmdk-list" class="pf-cmdk-list" role="listbox" aria-label="Commands"></div>
@@ -378,7 +405,24 @@ export function createCommandPalette(opts: {
 
   const renderList = () => {
     const q = input.value.trim();
-    filtered = filterCommands(allItems, q);
+    const baseFiltered = filterCommands(allItems, q);
+    const liveCtx = opts.getCtx();
+    const parsedIntent = q && opts.actions.runIntent ? parsePaletteIntent(liveCtx, q) : null;
+    if (parsedIntent && opts.actions.runIntent) {
+      const delta = opts.actions.previewIntent?.(parsedIntent);
+      const intentItem: CommandItem = {
+        id: `intent:${parsedIntent.kind}`,
+        group: "Intent",
+        label: parsedIntent.label,
+        detail: parsedIntent.detail,
+        badge: "Run intent",
+        deltaBadge: delta,
+        run: () => opts.actions.runIntent?.(parsedIntent),
+      };
+      filtered = [intentItem, ...baseFiltered];
+    } else {
+      filtered = baseFiltered;
+    }
     activeIdx = 0;
     countEl.textContent = filtered.length === 1 ? "1 command" : `${filtered.length} commands`;
     if (!filtered.length) {
@@ -393,12 +437,15 @@ export function createCommandPalette(opts: {
         const hdr = showGroups && item.group !== lastGroup ? `<div class="pf-cmdk-group">${esc(item.group)}</div>` : "";
         lastGroup = item.group;
         const badgeText = item.badge ?? (q ? item.group : "");
+        const deltaHtml = item.deltaBadge
+          ? `<span class="pf-cmdk-delta ${esc(item.deltaBadge.tone)}">${esc(item.deltaBadge.text)}</span>`
+          : "";
         return `${hdr}<button type="button" id="pf-cmdk-opt-${i}" role="option" aria-selected="${i === 0}" tabindex="-1" class="pf-cmdk-item${i === 0 ? " is-active" : ""}" data-cmdk-idx="${i}">
           <span class="pf-cmdk-main">
             <span class="pf-cmdk-label">${esc(item.label)}</span>
             ${item.detail ? `<span class="pf-cmdk-detail">${esc(item.detail)}</span>` : ""}
           </span>
-          ${badgeText ? `<span class="pf-cmdk-badge${item.active ? " on" : ""}">${esc(badgeText)}</span>` : ""}
+          <span class="pf-row">${deltaHtml}${badgeText && !item.deltaBadge ? `<span class="pf-cmdk-badge${item.active ? " on" : ""}">${esc(badgeText)}</span>` : ""}</span>
         </button>`;
       })
       .join("");
