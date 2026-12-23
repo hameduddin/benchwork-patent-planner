@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   buildEPMembership,
+  computeDeadlines,
   computeContextualSuggestions,
   loadEngineData,
   parseIntentQuery,
@@ -17,11 +18,12 @@ import {
 import { renderAnnotationsBar } from "../src/ui/annotations.ts";
 import { buildCommandItems } from "../src/ui/commandPalette.ts";
 import type { Catalog, Ctx } from "../src/ui/ctx.ts";
+import { renderDeadlines } from "../src/ui/deadlines.ts";
 import { renderFees } from "../src/ui/fees.ts";
 import { createFullscreenController } from "../src/ui/fullscreen.ts";
 import { buildLiveContextualSuggestions, previewIntentDelta } from "../src/ui/intentBar.ts";
 import { renderSidebar } from "../src/ui/sidebar.ts";
-import { defaultState, planParams, TARGET_CURRENCIES } from "../src/ui/state.ts";
+import { deadlineParams, defaultState, planParams, TARGET_CURRENCIES } from "../src/ui/state.ts";
 import { defaultSummaryDialogState, renderSummaryDialog, sanitizeSummaryTextForUI } from "../src/ui/summary.ts";
 import { buildWebMCPTools } from "../src/ui/webmcp.ts";
 
@@ -395,4 +397,55 @@ test("Deep-dive regressions: intent stopword guard, offline FX native delta, em-
   assert.equal(ctrl.isActive(), true, "Re-entering fullscreen must activate CSS fullscreen immediately");
   assert.equal(classes.has("pf-fullscreen"), true);
   assert.equal(attrs.get("aria-pressed"), "true");
+});
+
+test("Exam request cutoffs after expected grant stay in calm Notices (not red error banner) across CA, DE, AU, NZ; Paid toggle explains behavior", async () => {
+  const { ctx, data } = await makeFixture();
+  ctx.s.offices = ["US", "CA", "DE", "AU", "NZ"];
+  ctx.s.mode = "deadlines";
+  ctx.s.dlView = "list";
+  ctx.s.directFiling = { on: true, value: "2026-03-01" };
+  ctx.s.priority = { on: true, value: "2026-03-01" };
+  ctx.s.grant = { on: true, value: "2029-03-01" };
+  ctx.dl = computeDeadlines(
+    deadlineParams(ctx.s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as never,
+    data,
+  ) as unknown as Ctx["dl"];
+
+  const dlHtml = renderDeadlines(ctx);
+  assert.doesNotMatch(
+    dlHtml,
+    /data-testid="date-anomaly-banner"/,
+    "Exam request cutoffs after expected grant must not trigger the red Date order issue error banner",
+  );
+  assert.match(dlHtml, /Examination request timing \(4\)/);
+  assert.match(dlHtml, /CA: Statutory examination request cutoff is/);
+  assert.match(dlHtml, /DE: Statutory examination request cutoff is/);
+  assert.match(dlHtml, /AU: Statutory examination request cutoff is/);
+  assert.match(dlHtml, /NZ: Statutory examination request cutoff is/);
+  assert.match(dlHtml, /Examination can be requested anytime up to that cutoff/);
+
+  // Genuine inverted date order (grant before filing) MUST still trigger the red error banner
+  ctx.s.grant = { on: true, value: "2025-03-01" };
+  const invertedHtml = renderDeadlines(ctx);
+  assert.match(invertedHtml, /data-testid="date-anomaly-banner"/);
+  assert.match(invertedHtml, /Date order issue detected/);
+
+  // Summary UI sanitizer rewrites exam-cutoff text cleanly
+  const sanitized = sanitizeSummaryTextForUI(
+    "CA: Statutory examination request deadline (2030-12-23) falls after the grant date (2029-12-23). Examination must be requested before grant — request examination earlier or adjust the expected grant date.",
+  );
+  assert.match(sanitized, /Statutory examination request cutoff is 2030-12-23/);
+  assert.match(sanitized, /anytime up to that cutoff/);
+
+  // Paid checkbox includes clear explanatory tooltip
+  ctx.s.mode = "fees";
+  ctx.s.grant = { on: true, value: "2029-03-01" };
+  ctx.s.open["office:US"] = true;
+  ctx.plan = planFees(
+    planParams(ctx.s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams,
+    data,
+  ) as unknown as Ctx["plan"];
+  const feeHtml = renderFees(ctx);
+  assert.match(feeHtml, /pf-paid-toggle" title="Mark as already paid to track sunk costs separately/);
 });

@@ -73,6 +73,10 @@ export function sanitizeSummaryTextForUI(text: string): string {
         /No scenarios evaluated\. Supply --bundle specs or default presets to compare\./g,
         "No scenarios compared yet. Open Quick Compare in the Fee Planner to compare bundles.",
       )
+      .replace(
+        /([A-Z]{2,3}(?:-[A-Z0-9]+)?):\s*Statutory examination request deadline \(([^)]+)\) falls after the grant date \(([^)]+)\)\.\s*Examination must be requested before grant[^\n<]*/gi,
+        "$1: Statutory examination request cutoff is $2. Examination can be requested anytime up to that cutoff (often at filing); an expected grant on $3 assumes examination is requested earlier.",
+      )
       .replace(/\battorney-fees\.toml\b/gi, "bundled estimate")
       .replace(/\b([A-Z]{2,3}):[a-zA-Z0-9._-]+:sheetCount\b/g, "$1: Sheet count")
       .replace(/\b([A-Z]{2,3}):[a-zA-Z0-9._-]+:pageCount\b/g, "$1: Page count")

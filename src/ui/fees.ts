@@ -267,8 +267,8 @@ function banner(ctx: Ctx): string {
   const paidSummary =
     paidCount > 0 && allPaidConverted && plan.grandTotalConvertedMinor !== undefined
       ? `<div class="pf-row pf-wrap pf-small" data-testid="paid-summary">
-          <span class="pf-pill grace-broad">Already paid (${paidCount}): ${esc(formatMinor(paidMinor, t, m))}</span>
-          <span class="pf-pill pf-pill-accent">Remaining: ${esc(formatMinor(Math.max(0, plan.grandTotalConvertedMinor - paidMinor), t, m))}</span>
+          <span class="pf-pill grace-broad" title="Total of fee lines marked Paid (sunk costs tracked separately from remaining budget)">Already paid (${paidCount}): ${esc(formatMinor(paidMinor, t, m))}</span>
+          <span class="pf-pill pf-pill-accent" title="Remaining unpaid budget (Combined Estimate minus items marked Paid)">Remaining: ${esc(formatMinor(Math.max(0, plan.grandTotalConvertedMinor - paidMinor), t, m))}</span>
           <button type="button" class="pf-linkbtn" data-act="clear-paid">Clear paid marks</button>
         </div>`
       : unpaidPastCount > 0
@@ -784,7 +784,7 @@ function lineRow(ctx: Ctx, l: PlanLine): string {
     "pf-note-badge-sm",
   );
   const paidToggle = !excluded
-    ? `<label class="pf-check pf-small pf-paid-toggle"><input type="checkbox" data-act="toggle-paid" data-v="${esc(l.id)}"${paid ? " checked" : ""}/> <span>${isPastDated || paid ? "Already paid" : "Paid"}</span></label>`
+    ? `<label class="pf-check pf-small pf-paid-toggle" title="Mark as already paid to track sunk costs separately. Updates Remaining total, Budget by Timing, and By Year without removing this item from your plan."><input type="checkbox" data-act="toggle-paid" data-v="${esc(l.id)}"${paid ? " checked" : ""}/> <span>${isPastDated || paid ? "Already paid" : "Paid"}</span></label>`
     : "";
   const metaParts = [esc(STAGE_SHORT[l.stage] ?? l.stage)];
   if (l.yearNumber) metaParts.push(`Y${esc(l.yearNumber)}`);
