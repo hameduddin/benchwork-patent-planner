@@ -14,12 +14,15 @@ import {
   defaultDTStampUTC,
   formatFeeMoney,
   renderDeadlinesICS,
+  sanitizeScenariosForShareSafe,
   spendGateBreakdown,
   type BlurbLength,
   type BlurbTemplate,
+  type ExportMode,
   type FeePlannerReport,
   type FeesScenarioComparisonRow,
   type GeneratedBlurb,
+  type OverrideSourceLike,
   type ProjectDeadlinesReport,
   type SummaryOpenItem,
   type SummaryOutput,
@@ -29,6 +32,8 @@ import type { Ctx } from "./ctx.ts";
 import { prettyDate } from "./dates.ts";
 import { cleanUiText, esc, escUi } from "./html.ts";
 import type { PlanReport } from "./types.ts";
+
+export type { ExportMode };
 
 export interface SummaryDialogState {
   tab: "summary" | "blurb";
@@ -249,6 +254,8 @@ export interface SummaryBuildContext {
   /** Filtered deadline milestones matching active UI Types / Offices / Phases / Years filters. */
   filteredDeadlines?: ProjectDeadlinesReport;
   scenarios?: FeesScenarioComparisonRow[];
+  hasCustomQuotes?: boolean;
+  quoteOverrides?: OverrideSourceLike;
   epRoutes?: Ctx["epRoutes"];
   openItems?: SummaryOpenItem[];
 }
@@ -303,12 +310,16 @@ export function buildSummaryOutputForState(
   dlg: SummaryDialogState,
   input: SummaryBuildContext,
 ): SummaryOutput {
+  const effectiveScenarios =
+    dlg.shareSafe && input.scenarios?.length && (input.hasCustomQuotes || input.quoteOverrides)
+      ? sanitizeScenariosForShareSafe(input.scenarios, input.quoteOverrides, Boolean(input.hasCustomQuotes))
+      : (input.scenarios ?? []);
   const raw = buildSummary({
     topic: dlg.topic,
     format: "md",
     plan: input.plan,
     deadlines: input.deadlines,
-    scenarios: input.scenarios ?? [],
+    scenarios: effectiveScenarios,
     epRoutes: input.epRoutes ?? [],
     openItems: input.openItems ?? [],
     includePrivate: !dlg.shareSafe,
@@ -448,13 +459,14 @@ export function renderSummaryDialog(
       </span>
     </div>
     <div class="pf-summary-exports" role="group" aria-label="Export plan formats">
-      <div class="pf-summary-exports-head">Share &amp; Export Files</div>
+      <div class="pf-summary-exports-head">Share &amp; Export Files &middot; <span class="pf-pill">${dlg.shareSafe ? "Prepare Share-Safe copy" : "Save full backup"}</span></div>
       <div class="pf-row pf-wrap">
         <button type="button" class="pf-btn" data-act="sum-copy-link">Copy share link (#plan=)</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="csv">CSV</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="md">Markdown</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="packet">Review Packet (.html)</button>
-        <button type="button" class="pf-btn" data-act="sum-export" data-v="ptplan">Save plan (.ptplan.json)</button>
+        <button type="button" class="pf-btn" data-act="sum-export" data-v="ptplan">${dlg.shareSafe ? "Prepare Share-Safe copy (.ptplan.json)" : "Save plan (.ptplan.json)"}</button>
+        <button type="button" class="pf-btn" data-act="sum-export-backup" title="Download a complete backup including private notes and custom quotes">Save full backup</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="ptnotes">Save notes (.ptnotes.json)</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="json">JSON</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="print">Print / PDF</button>

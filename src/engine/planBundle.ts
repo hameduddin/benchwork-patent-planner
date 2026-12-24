@@ -938,13 +938,33 @@ function canonicalizeKeys(value: unknown): unknown {
 export function encodePlanBundle(bundle: PlanBundleEnvelope, includePrivate = false): string {
   const prepared: PlanBundleEnvelope = {
     ...bundle,
+    inputs: includePrivate
+      ? {
+          ...bundle.inputs,
+          attorneyOverrides: { ...(bundle.inputs.attorneyOverrides ?? {}) },
+          translationRateOverrides: { ...(bundle.inputs.translationRateOverrides ?? {}) },
+        }
+      : {
+          ...bundle.inputs,
+          attorneyOverrides: {},
+          translationRateOverrides: {},
+        },
+    customMarkers: includePrivate
+      ? bundle.customMarkers.map((m) => ({ ...m }))
+      : bundle.customMarkers.map((m) => ({ ...m, note: "" })),
     annotations: includePrivate
       ? [...bundle.annotations]
       : bundle.annotations.filter((a) => a.visibility !== "private"),
   };
-  prepared.shareSafe = includePrivate
-    ? !prepared.annotations.some((a) => a.visibility === "private")
-    : true;
+  const hasPrivateAnnotations = prepared.annotations.some((a) => a.visibility === "private");
+  const hasAttorneyOverrides = Object.keys(prepared.inputs.attorneyOverrides ?? {}).length > 0;
+  const hasTranslationOverrides = Object.keys(prepared.inputs.translationRateOverrides ?? {}).length > 0;
+  const hasMarkerNotes = prepared.customMarkers.some((m) => m.note.trim().length > 0);
+  prepared.shareSafe =
+    !hasPrivateAnnotations &&
+    !hasAttorneyOverrides &&
+    !hasTranslationOverrides &&
+    !hasMarkerNotes;
   validatePlanBundle(prepared);
   const text = JSON.stringify(canonicalizeKeys(prepared), null, 2) + "\n";
   if (utf8ByteLength(text) > PLAN_BUNDLE_LIMITS.maxFileBytes) {

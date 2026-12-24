@@ -70,7 +70,6 @@ export function buildExampleState(id: string): State | null {
 
   switch (id) {
     case "startup-pct": {
-      s.planId = "example_startup_pct";
       s.mode = "fees";
       s.base = "pct";
       s.ro = "WO.CA";
@@ -107,7 +106,6 @@ export function buildExampleState(id: string): State | null {
     }
 
     case "prior-disclosure": {
-      s.planId = "example_prior_disclosure";
       s.mode = "deadlines";
       s.dlView = "timeline";
       s.base = "direct";
@@ -134,7 +132,6 @@ export function buildExampleState(id: string): State | null {
     }
 
     case "global-ip5": {
-      s.planId = "example_global_ip5";
       s.mode = "fees";
       s.base = "pct";
       s.ro = "WO.US";
@@ -156,7 +153,6 @@ export function buildExampleState(id: string): State | null {
     }
 
     case "hybrid-direct-pct": {
-      s.planId = "example_hybrid_direct_pct";
       s.mode = "fees";
       s.base = "pct";
       s.ro = "WO.US";

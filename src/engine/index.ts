@@ -271,6 +271,17 @@ export {
   redactNotesFile,
   evaluatePlanBundleReports,
 } from "./planBundle.ts";
+export {
+  resolveExportMode,
+  hasCustomQuoteOverrides,
+  sanitizeStateForShareSafe,
+  sanitizePlanReportForShareSafe,
+  sanitizeCustomMarkersForShareSafe,
+  sanitizeDeadlineRowsForShareSafe,
+  sanitizeDeadlinesForShareSafe,
+  sanitizeScenariosForShareSafe,
+} from "./exportPolicy.ts";
+export type { ExportMode, OverrideSourceLike } from "./exportPolicy.ts";
 export type {
   PlanFileKind,
   CustomTimelineNote,

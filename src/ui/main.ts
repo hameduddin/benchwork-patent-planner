@@ -27,6 +27,7 @@ import {
   formatPerWordInput,
   formatScenarioComparisonCSV,
   formatScenarioComparisonMarkdown,
+  hasCustomQuoteOverrides,
   isValidAnnotationAnchor,
   loadEngineData,
   officesWithExamRequestDeadline,
@@ -34,12 +35,19 @@ import {
   parsePerWordRateToMinorPer1000,
   planFees,
   previewAnnotationMerge,
+  resolveExportMode,
+  sanitizeCustomMarkersForShareSafe,
+  sanitizeDeadlineRowsForShareSafe,
+  sanitizePlanReportForShareSafe,
+  sanitizeScenariosForShareSafe,
+  sanitizeStateForShareSafe,
   shortEventLabel,
   spendGateBreakdown,
   type AnnotationMergeResolution,
   type AnnotationStatus,
   type AnnotationVisibility,
   type ContextualSuggestion,
+  type ExportMode,
   type FeesScenarioBundleSpec,
   type IntentDateKey,
   type IntentShiftUnit,
@@ -85,18 +93,22 @@ import {
   type TipId,
 } from "./tips.ts";
 import {
+  PREVIOUS_PLAN_STORAGE_KEY,
   RECOVERY_STORAGE_KEY,
   STORAGE_KEY,
   activeOffices,
   applyPlanBundleToState,
   applyRelativeDateCascade,
+  clearPreviousPlanRecovery,
   deadlineParams,
   defaultState,
   directFilingDate,
   epPathGuidanceFor,
   filingDate,
+  generatePlanId,
   grantDate,
   isMeaningfullyCustomized,
+  loadPreviousPlanRecovery,
   loadState,
   loadStateWithStatus,
   nationalOffices,
@@ -108,6 +120,7 @@ import {
   reconcileStateEPMode,
   resetState,
   routeFor,
+  savePreviousPlanRecovery,
   saveStateResult,
   setFixedDateSpec,
   stateToPlanBundle,
@@ -119,6 +132,7 @@ import {
   PRESETS,
   STAGES,
   type EPMode,
+  type PreviousPlanRecovery,
   type State,
 } from "./state.ts";
 import {
@@ -251,6 +265,8 @@ let bundled: EngineData;
 let summaryDlg: SummaryDialogState = defaultSummaryDialogState();
 let summaryFeedback = "";
 let annDlg: AnnotationsDialogState = defaultAnnotationsDialogState();
+let previousPlanRecovery: PreviousPlanRecovery | undefined = loadPreviousPlanRecovery();
+let compareUsedCustomQuotes = false;
 let lastDialogOpener: HTMLElement | null = null;
 let lastSavedStateJSON: string | undefined = (() => {
   try {
@@ -733,8 +749,7 @@ function recompute(opts: { deferRender?: boolean; skipSave?: boolean } = {}) {
 // ---------------------------------------------------------------------------
 // Scenario comparison
 
-function runCompare() {
-  const s = ctx.s;
+function computeCompareRowsForState(s: State): CompareRow[] {
   const ip5Preset = (ctx.cat.presets?.officePresets ?? PRESETS).find((p) => p.id === "ip5");
   const savedList = s.savedComparisons ?? ctx.compare?.saved ?? [];
   const scenarios: {
@@ -751,7 +766,7 @@ function runCompare() {
   ];
   const currentBaseParams = planParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams;
   const currentRoPrefix = pctActive(s) ? [s.ro] : [];
-  const rows: CompareRow[] = scenarios.map((sc) => {
+  return scenarios.map((sc) => {
     const bundle: FeesScenarioBundleSpec = {
       id: sc.id,
       name: sc.name,
@@ -824,6 +839,13 @@ function runCompare() {
       };
     }
   });
+}
+
+function runCompare() {
+  const s = ctx.s;
+  const savedList = s.savedComparisons ?? ctx.compare?.saved ?? [];
+  compareUsedCustomQuotes = hasCustomQuoteOverrides(s);
+  const rows = computeCompareRowsForState(s);
   ctx.compare = { rows, stale: false, saved: [...savedList] };
 }
 
@@ -1176,6 +1198,15 @@ function syncChromeAndSlots() {
 
   if (restoreSlotEl) {
     const blocks: string[] = [];
+    if (previousPlanRecovery && !ctx.resetSafeguardOpen) {
+      blocks.push(`<div class="pf-restore-banner pf-previous-plan-banner" role="status" data-testid="previous-plan-banner">
+        <span class="pf-row pf-wrap"><span class="pf-restore-dot" aria-hidden="true"></span><span><strong>Previous plan saved</strong> (${esc(previousPlanRecovery.summary)}).</span></span>
+        <span class="pf-row pf-wrap">
+          <button type="button" class="pf-btn on" data-act="restore-previous-plan">Return to my previous plan</button>
+          <button type="button" class="pf-btn pf-btn-ghost pf-dismiss-x" data-act="dismiss-previous-plan" aria-label="Dismiss previous plan notice">&times;</button>
+        </span>
+      </div>`);
+    }
     if (ctx.restoredBanner?.visible && !ctx.resetSafeguardOpen) {
       blocks.push(`<div class="pf-restore-banner" role="status" data-testid="restored-session-banner">
         <span class="pf-row pf-wrap"><span class="pf-restore-dot" aria-hidden="true"></span><span><strong>Restored your previous plan</strong> (${esc(ctx.restoredBanner.summary)}). Auto-saved locally in this browser.</span></span>
@@ -2023,45 +2054,45 @@ const disclaimer = () =>
 const DISCLAIMER_TEXT =
   "Estimates only; not legal advice and no practitioner-client relationship. Fees, rules and deadlines may be out of date or wrong: confirm with the patent office or a qualified patent professional before relying on them. Not a docketing system. Exchange rates are indicative. Attorney and translation amounts are generic estimates, not quotes.";
 
-function buildSummaryContext(shareSafe = summaryDlg.shareSafe): SummaryBuildContext {
+function buildSummaryContext(shareSafe = ctx.shareSafeExport ?? summaryDlg.shareSafe): SummaryBuildContext {
   const s = ctx.s;
   const active = activeOffices(s);
-  const hasCustomQuotes =
-    Object.keys(s.attorneyOverrides ?? {}).length > 0 ||
-    Object.keys(s.translationOverrides ?? {}).length > 0;
+  const hasCustomQuotes = hasCustomQuoteOverrides(s);
+  const effectiveState = shareSafe ? sanitizeStateForShareSafe(s) : s;
   let plan = ctx.plan as unknown as import("../engine/index.ts").FeePlannerReport | undefined;
   let deadlines = ctx.dl as unknown as import("../engine/index.ts").ProjectDeadlinesReport | undefined;
-  if (active.length && engine) {
-    if (shareSafe && hasCustomQuotes && s.stages.length) {
+  const engineReady = typeof engine !== "undefined" && Boolean(engine);
+  if (shareSafe && hasCustomQuotes) {
+    if (active.length && engineReady && s.stages.length) {
       try {
-        const sanitizedState: State = {
-          ...s,
-          attorneyOverrides: {},
-          translationOverrides: {},
-        };
         plan = planFees(
-          planParams(sanitizedState, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams,
+          planParams(effectiveState, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams,
           engine,
         );
       } catch {
         plan = undefined;
       }
-    } else if (!plan && s.stages.length) {
-      try {
-        plan = runPlan() as unknown as import("../engine/index.ts").FeePlannerReport;
-      } catch {
-        plan = undefined;
-      }
+    } else if (plan) {
+      plan = sanitizePlanReportForShareSafe(plan, s);
     }
-    if (!deadlines) {
-      try {
-        deadlines = computeDeadlines(
-          deadlineParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as never,
-          engine,
-        );
-      } catch {
-        deadlines = undefined;
-      }
+  } else if (!plan && active.length && engineReady && s.stages.length) {
+    try {
+      plan = planFees(
+        planParams(effectiveState, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams,
+        engine,
+      );
+    } catch {
+      plan = undefined;
+    }
+  }
+  if (!deadlines && active.length && engineReady) {
+    try {
+      deadlines = computeDeadlines(
+        deadlineParams(effectiveState, ctx.asOf, ctx.rates, ctx.cat.epMembership) as never,
+        engine,
+      );
+    } catch {
+      deadlines = undefined;
     }
   }
   let filteredDeadlines = deadlines;
@@ -2076,16 +2107,54 @@ function buildSummaryContext(shareSafe = summaryDlg.shareSafe): SummaryBuildCont
       milestones: deadlines.milestones.filter((m) => visibleIDs.has(`${m.office}|${m.id}|${m.date}`)),
     };
   }
-  const scenarios = (ctx.compare?.rows ?? [])
+  let scenarios = (ctx.compare?.rows ?? [])
     .map((r) => r.engineRow)
     .filter((r): r is NonNullable<typeof r> => r !== undefined);
+  const compareTainted = hasCustomQuotes || compareUsedCustomQuotes;
+  let scenariosRecomputedClean = false;
+  if (shareSafe && scenarios.length > 0 && compareTainted) {
+    if (engineReady && active.length && s.stages.length) {
+      scenarios = computeCompareRowsForState(effectiveState)
+        .map((r) => r.engineRow)
+        .filter((r): r is NonNullable<typeof r> => r !== undefined);
+      scenariosRecomputedClean = true;
+    } else {
+      scenarios = sanitizeScenariosForShareSafe(scenarios, s, compareUsedCustomQuotes);
+    }
+  }
+  let epRoutes = ctx.epRoutes;
+  if (shareSafe && hasCustomQuotes) {
+    if (
+      engineReady &&
+      active.length &&
+      s.stages.length &&
+      (active.includes("EP") || active.includes("EP-UP")) &&
+      (s.stages.includes("grant") || s.stages.includes("maintenance"))
+    ) {
+      try {
+        const baseParams = planParams(effectiveState, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams;
+        const guidance = ctx.epGuidance ?? epPathGuidanceFor(effectiveState, ctx.cat.epMembership, undefined, ctx.asOf);
+        epRoutes = computeEPRouteEstimates(planFees, baseParams, guidance, engine);
+      } catch {
+        epRoutes = undefined;
+      }
+    } else {
+      epRoutes = undefined;
+    }
+  }
+  const openItems = (shareSafe
+    ? (s.annotations ?? []).filter((a) => a.visibility !== "private")
+    : (s.annotations ?? [])
+  ).map(annotationAsSummaryOpenItem);
   return {
     plan,
     deadlines,
     filteredDeadlines,
     scenarios,
-    epRoutes: ctx.epRoutes,
-    openItems: (ctx.s.annotations ?? []).map(annotationAsSummaryOpenItem),
+    hasCustomQuotes: scenariosRecomputedClean ? false : compareTainted,
+    quoteOverrides: scenariosRecomputedClean ? effectiveState : s,
+    epRoutes,
+    openItems,
   };
 }
 
@@ -2140,7 +2209,12 @@ function reportShareOrExportError(target: ShareFeedbackTarget, prefix: string, e
 
 function exportPlanBundleAction(target: ShareFeedbackTarget = "modal", opts: { includePrivate?: boolean } = {}): string {
   try {
-    const includePrivate = opts.includePrivate ?? !annDlg.shareSafeExport;
+    const shareSafe =
+      opts.includePrivate !== undefined
+        ? !opts.includePrivate
+        : (ctx.shareSafeExport ?? (target === "summary" ? summaryDlg.shareSafe : annDlg.shareSafeExport));
+    const includePrivate = !shareSafe;
+    const mode: ExportMode = resolveExportMode(shareSafe);
     const bundle = stateToPlanBundle(
       ctx.s,
       ctx.asOf,
@@ -2149,9 +2223,11 @@ function exportPlanBundleAction(target: ShareFeedbackTarget = "modal", opts: { i
     );
     const json = encodePlanBundle(bundle, includePrivate);
     download(`${bundle.planId}.ptplan.json`, "application/json", json);
-    const msg = opts.includePrivate
-      ? `Downloaded complete plan backup (${bundle.planId}.ptplan.json).`
-      : `Exported ${bundle.planId}.ptplan.json (${includePrivate ? "with private notes" : "Share-Safe"}).`;
+    const actualShareSafe = JSON.parse(json).shareSafe === true;
+    const msg =
+      mode === "fullBackup"
+        ? `Downloaded full backup (${bundle.planId}.ptplan.json${actualShareSafe ? "" : ", includes private items"}).`
+        : `Prepared Share-Safe copy (${bundle.planId}.ptplan.json).`;
     ctx.shareError = undefined;
     if (target === "bar") {
       ctx.notesBarFeedback = msg;
@@ -2167,18 +2243,25 @@ function exportPlanBundleAction(target: ShareFeedbackTarget = "modal", opts: { i
 
 function exportNotesFileAction(target: ShareFeedbackTarget = "modal"): string {
   try {
+    const shareSafe =
+      ctx.shareSafeExport ?? (target === "summary" ? summaryDlg.shareSafe : annDlg.shareSafeExport);
+    const mode: ExportMode = resolveExportMode(shareSafe);
+    const planId = ctx.s.planId && ctx.s.planId.trim().length > 0 ? ctx.s.planId : generatePlanId();
     const notesEnv: NotesFileEnvelope = {
       schemaVersion: 1,
       kind: "ptnotes",
-      planId: ctx.s.planId || "plan_default",
+      planId,
       exportedAt: nowISOSeconds(),
-      shareSafe: annDlg.shareSafeExport,
+      shareSafe,
       annotations: [...(ctx.s.annotations ?? [])],
       deletedIds: [...(ctx.s.deletedIds ?? [])],
     };
-    const json = encodeNotesFile(notesEnv, !annDlg.shareSafeExport);
+    const json = encodeNotesFile(notesEnv, !shareSafe);
     download(`${notesEnv.planId}.ptnotes.json`, "application/json", json);
-    const msg = `Exported ${notesEnv.planId}.ptnotes.json.`;
+    const msg =
+      mode === "shareSafe"
+        ? `Exported ${notesEnv.planId}.ptnotes.json (Share-Safe).`
+        : `Exported ${notesEnv.planId}.ptnotes.json (full backup, including private notes).`;
     ctx.shareError = undefined;
     if (target === "bar") {
       ctx.notesBarFeedback = msg;
@@ -2194,17 +2277,19 @@ function exportNotesFileAction(target: ShareFeedbackTarget = "modal"): string {
 
 function exportReviewPacketAction(target: ShareFeedbackTarget = "modal"): string {
   try {
-    const ctxIn = buildSummaryContext(annDlg.shareSafeExport);
+    const shareSafe =
+      ctx.shareSafeExport ?? (target === "summary" ? summaryDlg.shareSafe : annDlg.shareSafeExport);
+    const ctxIn = buildSummaryContext(shareSafe);
     const bundle = stateToPlanBundle(
       ctx.s,
       ctx.asOf,
       ctxIn.plan?.unverifiedOffices ?? [],
-      !annDlg.shareSafeExport,
+      !shareSafe,
     );
     const rawHtml = buildReviewPacketHTML(bundle, ctxIn.plan, ctxIn.deadlines, {
-      includePrivate: !annDlg.shareSafeExport,
+      includePrivate: !shareSafe,
     });
-    const cleanedHtml = (annDlg.shareSafeExport
+    const cleanedHtml = (shareSafe
       ? rawHtml
           .replace(/<p>Share-Safe Mode omitted \d+ private item\(s\)\.<\/p>\n?/gi, "")
           .replace(/Share-Safe Mode omitted \d+ private item\(s\)\./gi, "")
@@ -2213,7 +2298,7 @@ function exportReviewPacketAction(target: ShareFeedbackTarget = "modal"): string
       : rawHtml
     ).replace(/\s*\u2014\s*/g, " - ");
     download(`${bundle.planId}-review-packet.html`, "text/html;charset=utf-8", cleanedHtml);
-    const msg = `Downloaded offline Review Packet (${bundle.planId}-review-packet.html).`;
+    const msg = `Downloaded offline Review Packet (${bundle.planId}-review-packet.html, ${shareSafe ? "Share-Safe" : "full backup"}).`;
     ctx.shareError = undefined;
     if (target === "bar") {
       ctx.notesBarFeedback = msg;
@@ -2325,22 +2410,53 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar"): boolean {
     const res = exportReviewPacketAction(target);
     return !res.startsWith("Could not ");
   }
+  const shareSafe =
+    ctx.shareSafeExport ?? (target === "summary" ? summaryDlg.shareSafe : annDlg.shareSafeExport);
+  const mode: ExportMode = resolveExportMode(shareSafe);
   const s = ctx.s;
+  const effectiveState = shareSafe ? sanitizeStateForShareSafe(s) : s;
   const stamp = ctx.asOf;
   if (s.mode === "fees") {
-    const p = ctx.plan;
+    let p = ctx.plan;
     if (!p) {
       const msg = "Nothing to export yet: choose at least one office and phase.";
       statusEl.textContent = msg;
       if (target === "toast") showToast(msg, false);
       return false;
     }
+    if (shareSafe && hasCustomQuoteOverrides(s)) {
+      if (typeof engine !== "undefined" && engine) {
+        p = planFees(
+          planParams(effectiveState, ctx.asOf, ctx.rates, ctx.cat.epMembership) as never,
+          engine,
+        ) as unknown as PlanReport;
+      } else {
+        p = sanitizePlanReportForShareSafe(
+          p as unknown as import("../engine/index.ts").FeePlannerReport,
+          s,
+        ) as unknown as PlanReport;
+      }
+    }
     const t = p.targetCurrency;
     const m = p.targetMinorUnitsPerMajor;
     const lines = p.lines.filter((l) => l.included);
     if (fmt === "json") {
-      download(`patent-fees-${stamp}.json`, "application/json", JSON.stringify({ disclaimer: disclaimer(), settings: planParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership), report: p }, null, 2));
-      if (target === "toast") showToast(`Exported patent-fees-${stamp}.json.`, false);
+      download(
+        `patent-fees-${stamp}.json`,
+        "application/json",
+        JSON.stringify(
+          {
+            disclaimer: disclaimer(),
+            exportMode: mode,
+            shareSafe,
+            settings: planParams(effectiveState, ctx.asOf, ctx.rates, ctx.cat.epMembership),
+            report: p,
+          },
+          null,
+          2,
+        ),
+      );
+      if (target === "toast") showToast(`Exported patent-fees-${stamp}.json (${shareSafe ? "Share-Safe" : "full backup"}).`, false);
       return true;
     }
     if (fmt === "csv") {
@@ -2368,19 +2484,44 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar"): boolean {
           [disclaimer()],
         ])
       );
-      if (target === "toast") showToast(`Exported patent-fees-${stamp}.csv.`, false);
+      if (target === "toast") showToast(`Exported patent-fees-${stamp}.csv (${shareSafe ? "Share-Safe" : "full backup"}).`, false);
       return true;
     }
     if (fmt === "md") {
       let md = `# Patent fee estimate\n\nCalculated ${prettyDate(ctx.asOf)} with Benchwork Patent Planner, benchwork.ca (data as of ${prettyDate(ctx.cat.dataAsOf)}).\n\n> ${disclaimer()}\n\n**Total:** ${p.grandTotalConvertedMinor === undefined ? `FX rate needed for ${p.missingFXCurrencies.join(", ")}` : formatMinor(p.grandTotalConvertedMinor, t, m)}\n\n`;
       for (const o of p.officeTotals) {
+        const officeLines = lines.filter((x) => x.office === o.office);
         md += `## ${officeLabel(o.office)} - ${officeName(ctx.cat, o.office)}\n\n| Item | Stage | Due | Amount |\n|---|---|---|---:|\n`;
-        for (const l of lines.filter((x) => x.office === o.office))
+        for (const l of officeLines)
           md += `| ${l.label.replace(/\|/g, "/")} | ${STAGES.find((x) => x.key === l.stage)?.short ?? l.stage} | ${l.dueDate ?? ""} | ${formatMinor(l.amountMinor, l.currency, l.minorUnitsPerMajor)} |\n`;
-        md += `| **Total** | | | **${formatMinor(o.nativeTotalMinor, o.currency, o.minorUnitsPerMajor)}** |\n\n`;
+        const nativeByCur = new Map<string, { minor: number; mupm: number }>();
+        for (const l of officeLines) {
+          const prev = nativeByCur.get(l.currency);
+          if (prev) prev.minor += l.amountMinor;
+          else nativeByCur.set(l.currency, { minor: l.amountMinor, mupm: l.minorUnitsPerMajor });
+        }
+        const orderedCurrencies = [...nativeByCur.keys()].sort((a, b) =>
+          a === o.currency ? -1 : b === o.currency ? 1 : a.localeCompare(b),
+        );
+        const nativeTotalsText =
+          orderedCurrencies.length > 0
+            ? orderedCurrencies
+                .map((cur) => {
+                  const info = nativeByCur.get(cur)!;
+                  return formatMinor(info.minor, cur, info.mupm);
+                })
+                .join(" + ")
+            : formatMinor(o.nativeTotalMinor, o.currency, o.minorUnitsPerMajor);
+        const hasDifferentConverted =
+          o.convertedTotalMinor !== undefined &&
+          (orderedCurrencies.length > 1 || (orderedCurrencies.length === 1 && orderedCurrencies[0] !== t));
+        const convertedText = hasDifferentConverted
+          ? ` (≈ ${formatMinor(o.convertedTotalMinor, t, m)})`
+          : "";
+        md += `| **Total** | | | **${nativeTotalsText}**${convertedText} |\n\n`;
       }
       download(`patent-fees-${stamp}.md`, "text/markdown", md);
-      if (target === "toast") showToast(`Exported patent-fees-${stamp}.md.`, false);
+      if (target === "toast") showToast(`Exported patent-fees-${stamp}.md (${shareSafe ? "Share-Safe" : "full backup"}).`, false);
       return true;
     }
   } else {
@@ -2400,11 +2541,15 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar"): boolean {
     }
     const typeTitle = (c: string) => DEADLINE_TYPES.find((t) => t.categories.includes(c))?.title ?? c;
     const who = (o: string) => (o === "USER" ? "You" : o === "NOTE" ? "Marker" : officeLabel(o));
-    const rows = items.map((i) => ({
+    const visibleMarkerIds = new Set(items.filter((i) => i.category === "customNote").map((i) => i.id));
+    const exportedMarkersRaw = s.notes.filter((n) => visibleMarkerIds.has(n.id));
+    const exportedMarkers = shareSafe ? sanitizeCustomMarkersForShareSafe(exportedMarkersRaw) : exportedMarkersRaw;
+    const rawRows = items.map((i) => ({
       date: i.date,
       endDate: i.end ?? "",
       office: who(i.office),
       type: typeTitle(i.category),
+      category: i.category,
       milestone: i.title,
       detail: i.detail,
       fee: i.fee ?? "",
@@ -2414,9 +2559,28 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar"): boolean {
       citation: i.citation ?? "",
       source: i.sourceURL ?? "",
     }));
+    const rows = (shareSafe ? sanitizeDeadlineRowsForShareSafe(rawRows) : rawRows).map(
+      ({ category: _cat, ...rest }) => rest,
+    );
     if (fmt === "json") {
-      download(`patent-deadlines-${stamp}.json`, "application/json", JSON.stringify({ disclaimer: disclaimer(), calculatedFor: ctx.asOf, settings: deadlineParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership), deadlines: rows, markers: s.notes }, null, 2));
-      if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.json.`, false);
+      download(
+        `patent-deadlines-${stamp}.json`,
+        "application/json",
+        JSON.stringify(
+          {
+            disclaimer: disclaimer(),
+            exportMode: mode,
+            shareSafe,
+            calculatedFor: ctx.asOf,
+            settings: deadlineParams(effectiveState, ctx.asOf, ctx.rates, ctx.cat.epMembership),
+            deadlines: rows,
+            markers: exportedMarkers,
+          },
+          null,
+          2,
+        ),
+      );
+      if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.json (${shareSafe ? "Share-Safe" : "full backup"}).`, false);
       return true;
     }
     if (fmt === "csv") {
@@ -2430,7 +2594,7 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar"): boolean {
           [disclaimer()],
         ])
       );
-      if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.csv.`, false);
+      if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.csv (${shareSafe ? "Share-Safe" : "full backup"}).`, false);
       return true;
     }
     if (fmt === "md") {
@@ -2438,7 +2602,7 @@ function exportFile(fmt: string, target: ShareFeedbackTarget = "bar"): boolean {
       let md = `# Patent deadlines\n\nCalculated ${prettyDate(ctx.asOf)} with Benchwork Patent Planner, benchwork.ca (data as of ${prettyDate(ctx.cat.dataAsOf)}).\n\n> ${disclaimer()}\n\n| Date | Office | Type | Milestone | Fee |\n|---|---|---|---|---:|\n`;
       for (const r of rows) md += `| ${r.date}${r.endDate ? ` – ${r.endDate}` : ""}${r.pastDue ? " (past)" : ""} | ${cell(r.office)} | ${cell(r.type)} | ${cell(r.milestone)}${r.ambiguous ? " ⚠" : ""} | ${cell(r.fee)} |\n`;
       download(`patent-deadlines-${stamp}.md`, "text/markdown", md);
-      if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.md.`, false);
+      if (target === "toast") showToast(`Exported patent-deadlines-${stamp}.md (${shareSafe ? "Share-Safe" : "full backup"}).`, false);
       return true;
     }
   }
@@ -2501,6 +2665,37 @@ function act(el: HTMLElement, ev: Event) {
       return;
     case "restore-dismiss":
       ctx.restoredBanner = undefined;
+      render({ skipSave: true });
+      mainEl.querySelector<HTMLElement>("button, select, summary, a")?.focus();
+      return;
+    case "restore-previous-plan": {
+      const rec = previousPlanRecovery ?? loadPreviousPlanRecovery();
+      if (!rec) {
+        previousPlanRecovery = undefined;
+        render({ skipSave: true });
+        return;
+      }
+      ctx.whatIf = undefined;
+      ctx.activeFeeFilter = undefined;
+      ctx.s = structuredClone(rec.state);
+      clearPreviousPlanRecovery();
+      previousPlanRecovery = undefined;
+      clearTransientPlanBanners(true);
+      ctx.compare = { rows: [], stale: false, saved: ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [] };
+      syncISAForRO(ctx.s);
+      if (ctx.cat) {
+        ctx.s.offices = ctx.s.offices.filter((o) => ctx.cat.feeOffices.includes(o));
+        ctx.s.muted = ctx.s.muted.filter((o) => ctx.s.offices.includes(o));
+        reconcileEPStatesWithOffices(ctx.s);
+      }
+      ctx.notesBarFeedback = "Returned to your previous plan.";
+      recompute();
+      showToast("Returned to your previous plan.", false);
+      return;
+    }
+    case "dismiss-previous-plan":
+      clearPreviousPlanRecovery();
+      previousPlanRecovery = undefined;
       render({ skipSave: true });
       mainEl.querySelector<HTMLElement>("button, select, summary, a")?.focus();
       return;
@@ -3460,6 +3655,7 @@ function act(el: HTMLElement, ev: Event) {
       const keptSummary = keptParts.join(", ") || "saved items";
       ctx.notesBarFeedback = `Reset plan settings while keeping ${keptSummary}.`;
       summaryDlg = defaultSummaryDialogState();
+      setUnifiedShareSafe(true);
       recompute();
       showToast(`Reset inputs to defaults (kept ${keptSummary}).`, true);
       return;
@@ -3467,6 +3663,10 @@ function act(el: HTMLElement, ev: Event) {
     case "reset-confirm": {
       if (dialog.open) dialog.close();
       captureUndoSnapshot();
+      if (isMeaningfullyCustomized(ctx.s)) {
+        const saved = savePreviousPlanRecovery(ctx.s, "Before full reset");
+        if (saved) previousPlanRecovery = saved;
+      }
       const preservedLayout = ctx.s.open.settingsLayout;
       const preservedScenariosHidden = ctx.s.open.scenariosHidden;
       ctx.s = resetState();
@@ -3489,6 +3689,7 @@ function act(el: HTMLElement, ev: Event) {
       ctx.notesBarFeedback = "";
       annDlg = defaultAnnotationsDialogState();
       summaryDlg = defaultSummaryDialogState();
+      setUnifiedShareSafe(true);
       recompute();
       showToast("Reset plan to defaults.", true);
       return;
@@ -4017,6 +4218,7 @@ function act(el: HTMLElement, ev: Event) {
         return;
       }
       const ok = exportFile(v, "summary");
+      const shareSafe = ctx.shareSafeExport ?? summaryDlg.shareSafe;
       const labels: Record<string, string> = {
         csv: "CSV",
         md: "Markdown",
@@ -4026,8 +4228,13 @@ function act(el: HTMLElement, ev: Event) {
         json: "JSON",
       };
       summaryFeedback = ok
-        ? `Exported ${labels[v] ?? v}${v === "packet" || v === "ptplan" || v === "ptnotes" ? (summaryDlg.shareSafe ? " (Share-Safe)" : " (including private notes)") : ""}.`
+        ? `Exported ${labels[v] ?? v}${v === "packet" || v === "ptplan" || v === "ptnotes" || v === "json" || v === "csv" || v === "md" ? (shareSafe ? " (Share-Safe)" : " (full backup, including private items)") : ""}.`
         : statusEl.textContent || "Nothing to export yet.";
+      renderSummaryModal();
+      return;
+    }
+    case "sum-export-backup": {
+      summaryFeedback = exportPlanBundleAction("summary", { includePrivate: true });
       renderSummaryModal();
       return;
     }
@@ -4294,6 +4501,13 @@ function act(el: HTMLElement, ev: Event) {
     case "ann-export-plan-bar":
       exportPlanBundleAction("bar");
       return;
+    case "ann-export-backup":
+      annDlg.feedback = exportPlanBundleAction("modal", { includePrivate: true });
+      annDlg.error = "";
+      return renderAnnotationsModal();
+    case "ann-export-backup-bar":
+      exportPlanBundleAction("bar", { includePrivate: true });
+      return;
     case "ann-export-notes":
       annDlg.feedback = exportNotesFileAction("modal");
       annDlg.error = "";
@@ -4351,9 +4565,40 @@ function act(el: HTMLElement, ev: Event) {
       render();
       return renderAnnotationsModal();
     }
+    case "ann-import-open-separate": {
+      const pending = annDlg.pendingImport;
+      if (!pending?.bundle) return;
+      captureUndoSnapshot();
+      if (isMeaningfullyCustomized(ctx.s)) {
+        const saved = savePreviousPlanRecovery(ctx.s, "Before opening imported plan");
+        if (saved) previousPlanRecovery = saved;
+      }
+      ctx.whatIf = undefined;
+      ctx.s = applyPlanBundleToState(pending.bundle, ctx.s);
+      clearTransientPlanBanners(true);
+      ctx.compare = { rows: [], stale: false, saved: ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [] };
+      syncISAForRO(ctx.s);
+      if (ctx.cat) {
+        ctx.s.offices = ctx.s.offices.filter((o) => ctx.cat.feeOffices.includes(o));
+        ctx.s.muted = ctx.s.muted.filter((o) => ctx.s.offices.includes(o));
+        reconcileEPStatesWithOffices(ctx.s);
+      }
+      annDlg.pendingImport = undefined;
+      annDlg.editingId = undefined;
+      annDlg.lastDeleted = undefined;
+      annDlg.error = "";
+      annDlg.feedback = `Opened ${pending.fileName} as a separate plan (${ctx.s.planId}).`;
+      ctx.notesBarFeedback = annDlg.feedback;
+      recompute();
+      return renderAnnotationsModal();
+    }
     case "ann-import-replace-plan": {
       const pending = annDlg.pendingImport;
       if (!pending?.bundle) return;
+      if (isMeaningfullyCustomized(ctx.s)) {
+        const saved = savePreviousPlanRecovery(ctx.s, "Before loading plan and merging notes");
+        if (saved) previousPlanRecovery = saved;
+      }
       const localDeletions = ctx.s.deletedIds ?? [];
       const mergedNotes = applyAnnotationMerge(
         ctx.s.annotations ?? [],
@@ -4371,6 +4616,11 @@ function act(el: HTMLElement, ev: Event) {
       clearTransientPlanBanners(true);
       ctx.compare = { rows: [], stale: false, saved: ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [] };
       syncISAForRO(ctx.s);
+      if (ctx.cat) {
+        ctx.s.offices = ctx.s.offices.filter((o) => ctx.cat.feeOffices.includes(o));
+        ctx.s.muted = ctx.s.muted.filter((o) => ctx.s.offices.includes(o));
+        reconcileEPStatesWithOffices(ctx.s);
+      }
       ctx.s.annotations = mergedNotes;
       ctx.s.deletedIds = [...mergedTombstones.values()];
       annDlg.pendingImport = undefined;
@@ -4690,6 +4940,13 @@ function loadExamplePlan(exampleId: string, { confirmOverwrite = true, withUndo 
   }
   if (withUndo) {
     captureUndoSnapshot();
+  }
+  const hasSavedPreviousUserPlan =
+    Boolean(previousPlanRecovery) && !previousPlanRecovery?.state.open?.activeExample;
+  const isEditingExample = Boolean(ctx.s.open?.activeExample);
+  if (isMeaningfullyCustomized(ctx.s) && !(isEditingExample && hasSavedPreviousUserPlan)) {
+    const saved = savePreviousPlanRecovery(ctx.s, "Before loading starter scenario");
+    if (saved) previousPlanRecovery = saved;
   }
   const preservedLayout = ctx.s.open.settingsLayout === "full" ? "sidebar" : ctx.s.open.settingsLayout;
   const wasExamplesVisible = !ctx.s.open.scenariosHidden;
@@ -5549,6 +5806,10 @@ async function hydrateFromLocationHash(triggerRecompute: boolean): Promise<boole
       !hasNonEmptyBrowserState(ctx.s) ||
       confirm("Load the shared plan from this URL? Your current browser settings will be replaced.");
     if (shouldLoad) {
+      if (hasNonEmptyBrowserState(ctx.s)) {
+        const saved = savePreviousPlanRecovery(ctx.s, "Before opening shared link");
+        if (saved) previousPlanRecovery = saved;
+      }
       ctx.whatIf = undefined;
       ctx.s = applyPlanBundleToState(sharedBundle, ctx.s);
       clearTransientPlanBanners(true);

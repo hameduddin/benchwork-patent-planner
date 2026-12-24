@@ -192,6 +192,14 @@ export interface State {
   deletedIds?: AnnotationDeletionRef[];
 }
 
+export function generatePlanId(): string {
+  const raw =
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+      : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  return `plan_${raw}`;
+}
+
 export function defaultState(): State {
   const today = todayLocal();
   const defaultGrant = addMonths(today, 36);
@@ -264,7 +272,7 @@ export function defaultState(): State {
       scenariosHidden: false,
       v2DensityMigrated: true,
     },
-    planId: "plan_default",
+    planId: generatePlanId(),
     annotations: [],
     deletedIds: [],
   };
@@ -274,7 +282,81 @@ export function defaultState(): State {
 
 export const STORAGE_KEY = "benchwork.patentFees.v1";
 export const RECOVERY_STORAGE_KEY = "benchwork.patentFees.v1.corruptBackup";
+export const PREVIOUS_PLAN_STORAGE_KEY = "benchwork.patentFees.v1.previousPlan";
 const KEY = STORAGE_KEY;
+
+export interface PreviousPlanRecovery {
+  savedAt: string;
+  reason: string;
+  summary: string;
+  state: State;
+}
+
+export function summarizePlanForRecovery(s: State): string {
+  const nat = nationalOffices(s).filter((o) => !s.muted.includes(o));
+  const officesTxt = nat.length
+    ? nat.slice(0, 5).join(", ") + (nat.length > 5 ? ` +${nat.length - 5}` : "")
+    : "No offices";
+  const routeTxt = s.base === "pct" ? "PCT Route" : "Direct Filing";
+  const notesN = (s.annotations ?? []).length;
+  return [officesTxt, routeTxt, notesN > 0 ? `${notesN} note${notesN === 1 ? "" : "s"}` : ""]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function savePreviousPlanRecovery(
+  s: State,
+  reason: string,
+  savedAt: string = new Date().toISOString(),
+): PreviousPlanRecovery | undefined {
+  const record: PreviousPlanRecovery = {
+    savedAt,
+    reason,
+    summary: summarizePlanForRecovery(s),
+    state: structuredClone(s),
+  };
+  try {
+    if (typeof localStorage === "undefined") return record;
+    localStorage.setItem(PREVIOUS_PLAN_STORAGE_KEY, JSON.stringify(record));
+    return record;
+  } catch {
+    return undefined;
+  }
+}
+
+export function loadPreviousPlanRecovery(): PreviousPlanRecovery | undefined {
+  try {
+    if (typeof localStorage === "undefined") return undefined;
+    const raw = localStorage.getItem(PREVIOUS_PLAN_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object" || !parsed.state || typeof parsed.state !== "object") {
+      return undefined;
+    }
+    const base = defaultState();
+    const migrated = migrateSavedState(parsed.state as Record<string, unknown>, base);
+    return {
+      savedAt: typeof parsed.savedAt === "string" ? parsed.savedAt : "",
+      reason: typeof parsed.reason === "string" && parsed.reason.trim() ? parsed.reason : "Previous plan",
+      summary:
+        typeof parsed.summary === "string" && parsed.summary.trim()
+          ? parsed.summary
+          : summarizePlanForRecovery(migrated),
+      state: migrated,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function clearPreviousPlanRecovery(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.removeItem(PREVIOUS_PLAN_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 /** Lazily hydrates `dateSpecs` from flat `DateField` values when migrating older saved browser states. */
 export function hydrateDateSpecsFromFields(s: State): Partial<Record<ProjectDateKey, DateSpec>> {
@@ -724,15 +806,30 @@ export function stateToPlanBundle(
   // Share-Safe links/bundles omit private notes AND custom attorney/translation fee quotes.
   const safeAttorneyOverrides = includePrivate ? { ...s.attorneyOverrides } : {};
   const safeTranslationOverrides = includePrivate ? { ...s.translationOverrides } : {};
+  const customMarkers = s.notes
+    .filter((n) => isPlausibleDate(n.start))
+    .map((n) => ({
+      id: typeof n.id === "string" && n.id.trim() ? n.id.trim() : `note:${n.start}`,
+      title: truncateUtf8Bytes(n.title.trim() || "Marker", MAX_MARKER_TITLE_BYTES) || "Marker",
+      startDate: n.start,
+      endDate: n.end && isPlausibleDate(n.end) && n.end > n.start ? n.end : undefined,
+      colorKey: /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : "#6366f1",
+      note: includePrivate ? n.note : "",
+    }));
+  const isShareSafe =
+    !annotations.some((a) => a.visibility === "private") &&
+    Object.keys(safeAttorneyOverrides).length === 0 &&
+    Object.keys(safeTranslationOverrides).length === 0 &&
+    !customMarkers.some((m) => m.note.trim().length > 0);
 
   const bundle: PlanBundleEnvelope = {
     schemaVersion: 1,
     kind: "ptplan",
-    planId: s.planId && s.planId.trim().length > 0 ? s.planId : "plan_default",
+    planId: s.planId && s.planId.trim().length > 0 ? s.planId : generatePlanId(),
     title: `Patent Plan (${activeOffices(s).join(", ") || "Draft"})`,
     exportedAt: `${asOf}T00:00:00Z`,
     verified: 0,
-    shareSafe: !includePrivate || !annotations.some((a) => a.visibility === "private"),
+    shareSafe: isShareSafe,
     unverifiedNotice: defaultUnverifiedNotice(unverifiedOffices),
     inputs: {
       offices: activeOffices(s),
@@ -780,16 +877,7 @@ export function stateToPlanBundle(
       translationRateOverrides: safeTranslationOverrides,
     },
     dateSpecs: dateSpecs as Record<string, DateSpec>,
-    customMarkers: s.notes
-      .filter((n) => isPlausibleDate(n.start))
-      .map((n) => ({
-        id: typeof n.id === "string" && n.id.trim() ? n.id.trim() : `note:${n.start}`,
-        title: truncateUtf8Bytes(n.title.trim() || "Marker", MAX_MARKER_TITLE_BYTES) || "Marker",
-        startDate: n.start,
-        endDate: n.end && isPlausibleDate(n.end) && n.end > n.start ? n.end : undefined,
-        colorKey: /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : "#6366f1",
-        note: includePrivate ? n.note : "",
-      })),
+    customMarkers,
     customScenarios: (s.savedComparisons ?? []).map((b, i) => ({
       id: `saved_${i + 1}`,
       name: b.name,
@@ -948,26 +1036,23 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
       : hydrateDateSpecsFromFields(next);
   next.annotations = [...(bundle.annotations ?? [])];
   next.deletedIds = [...(bundle.deletedIds ?? [])];
-  next.savedComparisons =
-    Array.isArray(bundle.customScenarios) && bundle.customScenarios.length > 0
-      ? bundle.customScenarios
-          .filter((cs) => cs && typeof cs.name === "string" && Array.isArray(cs.offices))
-          .map((cs) => ({
-            name: cs.name,
-            offices: [...cs.offices],
-            base: next.base,
-            ro: next.ro,
-            isa: next.isa,
-            entity: next.entity,
-            epMode: next.epMode,
-            epStates: Array.isArray(cs.epStates) && cs.epStates.length > 0 ? [...cs.epStates] : [...next.epStates],
-            officeRoutes: { ...next.officeRoutes },
-            attorney: next.attorney,
-            translation: next.translation,
-          }))
-      : current.savedComparisons
-        ? [...current.savedComparisons]
-        : [];
+  next.savedComparisons = Array.isArray(bundle.customScenarios)
+    ? bundle.customScenarios
+        .filter((cs) => cs && typeof cs.name === "string" && Array.isArray(cs.offices))
+        .map((cs) => ({
+          name: cs.name,
+          offices: [...cs.offices],
+          base: next.base,
+          ro: next.ro,
+          isa: next.isa,
+          entity: next.entity,
+          epMode: next.epMode,
+          epStates: Array.isArray(cs.epStates) && cs.epStates.length > 0 ? [...cs.epStates] : [...next.epStates],
+          officeRoutes: { ...next.officeRoutes },
+          attorney: next.attorney,
+          translation: next.translation,
+        }))
+    : [];
   reconcileEPStatesWithOffices(next);
   return next;
 }

@@ -5,6 +5,7 @@
 
 import { addDays, isDate } from "./dates.ts";
 import { lifecycleStageDisplayNames } from "./entity.ts";
+import { minorUnitsPerMajor } from "./fx.ts";
 import type { FeesScenarioComparisonRow } from "./scenarios.ts";
 import { sha256Hex } from "./sha256.ts";
 import type {
@@ -71,6 +72,9 @@ export interface FeeOfficeSummaryItem {
   stageSubtotalsConverted?: FeeStageSubtotals;
   kindSubtotalsNative: FeeKindSubtotals;
   kindSubtotalsConverted?: FeeKindSubtotals;
+  additionalCurrencyTotals?: Record<string, number>;
+  nativeIncludedLineCount?: number;
+  hasMixedCurrencies?: boolean;
 }
 
 export interface FeePlanSnapshot {
@@ -530,6 +534,9 @@ export function mapPlanSnapshot(report: FeePlannerReport): FeePlanSnapshot {
       stageSubtotalsConverted: t.stageSubtotalsConverted,
       kindSubtotalsNative: t.kindSubtotalsNative,
       kindSubtotalsConverted: t.kindSubtotalsConverted,
+      ...(t.additionalCurrencyTotals !== undefined ? { additionalCurrencyTotals: t.additionalCurrencyTotals } : {}),
+      ...(t.nativeIncludedLineCount !== undefined ? { nativeIncludedLineCount: t.nativeIncludedLineCount } : {}),
+      ...(t.hasMixedCurrencies !== undefined ? { hasMixedCurrencies: t.hasMixedCurrencies } : {}),
     })),
     grandTotalConvertedMinor: report.grandTotalConvertedMinor,
     missingFXCurrencies: report.missingFXCurrencies,
@@ -644,6 +651,31 @@ export function formatFeeMoney(minor: number, currency: string, minorUnitsPerMaj
   const places = String(per - 1).length;
   const fraction = String(value % per).padStart(places, "0");
   return `${currency} ${sign}${grouped}.${fraction}`;
+}
+
+export function formatOfficeNativeTotals(item: {
+  currency: string;
+  minorUnitsPerMajor: number;
+  nativeTotalMinor: number;
+  additionalCurrencyTotals?: Record<string, number>;
+  nativeIncludedLineCount?: number;
+}): string {
+  const extraEntries = Object.entries(item.additionalCurrencyTotals ?? {}).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  if (extraEntries.length === 0) {
+    return formatFeeMoney(item.nativeTotalMinor, item.currency, item.minorUnitsPerMajor);
+  }
+  const extraParts = extraEntries.map(([cur, minor]) =>
+    formatFeeMoney(minor, cur, minorUnitsPerMajor(cur) ?? 100),
+  );
+  if (item.nativeIncludedLineCount === 0 && item.nativeTotalMinor === 0) {
+    return extraParts.join(" + ");
+  }
+  return [
+    formatFeeMoney(item.nativeTotalMinor, item.currency, item.minorUnitsPerMajor),
+    ...extraParts,
+  ].join(" + ");
 }
 
 export function escapeSummaryHTML(value: string): string {
@@ -1032,7 +1064,7 @@ function buildCostSections(
 
   if (plan.officeTotals.length > 0) {
     const rows = plan.officeTotals.map((item) => {
-      const native = formatFeeMoney(item.nativeTotalMinor, item.currency, item.minorUnitsPerMajor);
+      const native = formatOfficeNativeTotals(item);
       const converted =
         item.convertedTotalMinor !== undefined
           ? formatFeeMoney(item.convertedTotalMinor, plan.targetCurrency, plan.targetMinorUnitsPerMajor)

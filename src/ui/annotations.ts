@@ -223,7 +223,8 @@ export function renderAnnotationsBar(
             </label>
           </span>
           <span class="pf-row pf-wrap">
-            <button type="button" class="pf-btn" data-act="ann-export-plan-bar" title="Download .ptplan.json">Save plan</button>
+            <button type="button" class="pf-btn" data-act="ann-export-plan-bar" title="Download .ptplan.json">${shareSafe ? "Prepare Share-Safe copy" : "Save plan"}</button>
+            <button type="button" class="pf-btn" data-act="ann-export-backup-bar" title="Download complete .ptplan.json backup including private notes and custom quotes">Save full backup</button>
             <button type="button" class="pf-btn" data-act="ann-export-notes-bar" title="Download .ptnotes.json">Save notes</button>
             <button type="button" class="pf-btn" data-act="ann-export-packet-bar">Review Packet (.html)</button>
             <label class="pf-btn" title="Import a saved plan or notes file with 3-way merge preview">Import…
@@ -289,10 +290,13 @@ export function renderAnnotationsBar(
   </div>`;
 }
 
-function renderMergePreviewPanel(dlg: AnnotationsDialogState): string {
+function renderMergePreviewPanel(dlg: AnnotationsDialogState, currentPlanId?: string): string {
   const pending = dlg.pendingImport;
   if (!pending) return "";
   const p = pending.preview;
+  const incomingPlanId = pending.bundle?.planId ?? pending.notes?.planId ?? "";
+  const localPlanId = currentPlanId?.trim() || "(none)";
+  const hasPlanIdMismatch = Boolean(incomingPlanId && localPlanId !== "(none)" && incomingPlanId !== localPlanId);
   const conflictRows = p.conflicts
     .map((c) => {
       const current =
@@ -316,20 +320,44 @@ function renderMergePreviewPanel(dlg: AnnotationsDialogState): string {
     })
     .join("");
 
+  const planIdentityHtml = incomingPlanId
+    ? `<div class="pf-small" data-testid="merge-plan-id-compare">
+        Current plan ID: <code>${esc(localPlanId)}</code> &middot; Incoming plan ID: <code>${esc(incomingPlanId)}</code>
+        ${hasPlanIdMismatch ? `<span class="pf-pill warn">Different plan ID</span>` : `<span class="pf-pill">Same plan ID</span>`}
+      </div>`
+    : "";
+
+  const mismatchWarningHtml = hasPlanIdMismatch
+    ? `<div class="pf-callout warn pf-small" role="alert" data-testid="merge-plan-id-mismatch">
+        <strong>Different plan detected:</strong> This file belongs to plan <code>${esc(incomingPlanId)}</code>, while your open plan is <code>${esc(localPlanId)}</code>. Open as a separate plan to keep notes and settings isolated, or explicitly choose a merge option below to combine notes across plans.
+      </div>`
+    : "";
+
+  const actionRow =
+    pending.kind === "ptplan"
+      ? `<div class="pf-row pf-wrap">
+          <button type="button" class="pf-btn on" data-act="ann-import-open-separate">Open as separate plan</button>
+          <button type="button" class="pf-btn" data-act="ann-import-apply">Merge review notes (Notes Only)</button>
+          <button type="button" class="pf-btn" data-act="ann-import-replace-plan">Load Full Plan + Merge Notes</button>
+        </div>
+        <div class="pf-muted pf-small">Open as separate plan replaces your workspace cleanly and saves your previous plan for recovery. Merge options combine notes from both plans.</div>`
+      : `<div class="pf-row pf-wrap">
+          <button type="button" class="pf-btn on" data-act="ann-import-apply">Apply Merge</button>
+        </div>`;
+
   return `<section class="pf-callout info pf-merge-preview" data-testid="merge-preview">
     <div class="pf-row pf-between pf-wrap">
       <strong>3-Way Merge Preview: ${esc(pending.fileName)}</strong>
       <button type="button" class="pf-linkbtn" data-act="ann-import-cancel">Cancel</button>
     </div>
+    ${planIdentityHtml}
+    ${mismatchWarningHtml}
     <div class="pf-small">
       Added: <strong>${p.added.length}</strong> · Updated: <strong>${p.updated.length}</strong> · Deleted: <strong>${p.deletedIds.length}</strong> · Replies appended: <strong>${p.repliesAppended}</strong> · Private preserved: <strong>${p.preservedPrivateCount}</strong> · Conflicts: <strong>${p.conflicts.length}</strong>
     </div>
     ${p.warnings.length ? `<ul class="pf-small pf-warn">${p.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
     ${conflictRows}
-    <div class="pf-row pf-wrap">
-      <button type="button" class="pf-btn on" data-act="ann-import-apply">Apply Merge${pending.kind === "ptplan" ? " (Notes Only)" : ""}</button>
-      ${pending.kind === "ptplan" ? `<button type="button" class="pf-btn" data-act="ann-import-replace-plan">Load Full Plan + Merge Notes</button>` : ""}
-    </div>
+    ${actionRow}
   </section>`;
 }
 
@@ -418,7 +446,8 @@ export function renderAnnotationsDialog(s: State, dlg: AnnotationsDialogState, t
         </label>
         <span class="pf-row pf-wrap">
           <button type="button" class="pf-btn on" data-act="ann-share-url">Copy share link</button>
-          <button type="button" class="pf-btn" data-act="ann-export-plan" title="Download .ptplan.json">Save plan</button>
+          <button type="button" class="pf-btn" data-act="ann-export-plan" title="Download .ptplan.json">${dlg.shareSafeExport ? "Prepare Share-Safe copy" : "Save plan"}</button>
+          <button type="button" class="pf-btn" data-act="ann-export-backup" title="Download complete .ptplan.json backup including private notes and custom quotes">Save full backup</button>
           <button type="button" class="pf-btn" data-act="ann-export-notes" title="Download .ptnotes.json">Save notes</button>
           <button type="button" class="pf-btn" data-act="ann-export-packet">Review Packet (.html)</button>
         </span>
@@ -455,7 +484,7 @@ export function renderAnnotationsDialog(s: State, dlg: AnnotationsDialogState, t
     ${undoToast}
     ${dlg.feedback ? `<p class="pf-good pf-small" role="status">${esc(dlg.feedback)}</p>` : ""}
     ${dlg.error ? `<p class="pf-warn pf-small" role="alert">${esc(dlg.error)}</p>` : ""}
-    ${renderMergePreviewPanel(dlg)}
+    ${renderMergePreviewPanel(dlg, s.planId)}
     <div class="pf-ann-list">${listHTML}</div>
     <fieldset class="pf-ann-add">
       <legend>Add Review Note</legend>

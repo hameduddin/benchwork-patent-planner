@@ -8,6 +8,7 @@ import { defaultUnverifiedNotice, type PlanBundleEnvelope } from "./planBundle.t
 import {
   escapeSummaryHTML,
   formatFeeMoney,
+  formatOfficeNativeTotals,
   formattedDisclosureGraceLines,
   formatUnpricedItemTag,
   groupTimingNotices,
@@ -391,7 +392,7 @@ function renderHeader(
     bundle.inputs.offices.length === 0 ? "None specified" : bundle.inputs.offices.join(", ");
   const modeBadge = isShareSafe
     ? '<span class="badge badge-safe">Share-Safe Mode</span>'
-    : '<span class="badge badge-warn">Includes Private Notes</span>';
+    : '<span class="badge badge-warn">Full Backup (Includes Private Items)</span>';
   // Privacy (Round 2 §1): never reveal existence/count of stripped private notes in Share-Safe rendered HTML.
   const strippedBadge = "";
   void strippedPrivateCount;
@@ -437,7 +438,7 @@ function renderFeePlanSection(plan: FeePlanSnapshot): string {
       : `Unavailable (missing FX: ${plan.missingFXCurrencies.join(", ")})`;
   let officeRows = "";
   for (const ot of plan.officeTotals) {
-    const native = formatFeeMoney(ot.nativeTotalMinor, ot.currency, ot.minorUnitsPerMajor);
+    const native = formatOfficeNativeTotals(ot);
     const converted =
       ot.convertedTotalMinor !== undefined
         ? formatFeeMoney(ot.convertedTotalMinor, plan.targetCurrency, plan.targetMinorUnitsPerMajor)
@@ -590,8 +591,17 @@ export function buildReviewPacketHTML(
     ? bundle.annotations
     : bundle.annotations.filter((a) => a.visibility !== "private");
   const strippedPrivateCount = bundle.annotations.length - visibleAnnotations.length;
-  const isShareSafe =
-    !includePrivate || !visibleAnnotations.some((a) => a.visibility === "private");
+  const hasPrivateAnnotations = visibleAnnotations.some((a) => a.visibility === "private");
+  const hasAttorneyOverrides = Object.keys(bundle.inputs.attorneyOverrides ?? {}).length > 0;
+  const hasTranslationOverrides = Object.keys(bundle.inputs.translationRateOverrides ?? {}).length > 0;
+  const hasMarkerNotes = bundle.customMarkers.some((m) => m.note.trim().length > 0);
+  const isShareSafe = includePrivate
+    ? bundle.shareSafe &&
+      !hasPrivateAnnotations &&
+      !hasAttorneyOverrides &&
+      !hasTranslationOverrides &&
+      !hasMarkerNotes
+    : !hasAttorneyOverrides && !hasTranslationOverrides && !hasMarkerNotes;
 
   const optTitle = (options.title ?? "Patent Plan Review Packet").trim();
   const bundleTitle = bundle.title.trim();
