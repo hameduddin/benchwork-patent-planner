@@ -39,13 +39,18 @@ function rethrow(err: unknown): never {
 }
 
 /** ProjectDeadlinesServiceImpl.projectDeadlines. Throws InvalidParamsError with the service's messages. */
-export function computeDeadlines(params: ProjectDeadlinesParams, data: EngineData): ProjectDeadlinesReport {
+export function computeDeadlines(
+  params: ProjectDeadlinesParams & { planId?: string },
+  data: EngineData,
+): ProjectDeadlinesReport & { planId?: string } {
   const offices = normalizeOffices(params.offices);
   validateKnownOffices(offices, data);
   if (params.claimCount !== undefined && params.claimCount < 0) {
     throw new InvalidParamsError("claimCount cannot be negative");
   }
   const adjust = params.adjustForHolidays ?? false;
+  const rawPlanId = params.planId;
+  const trimmedPlanId = typeof rawPlanId === "string" ? rawPlanId.trim() : "";
   const input: DeadlinesInput = {
     offices,
     entityTier: params.entityTier ?? "standard",
@@ -81,7 +86,11 @@ export function computeDeadlines(params: ProjectDeadlinesParams, data: EngineDat
     claimCount: params.claimCount,
   };
   try {
-    return computeProjectDeadlines(input);
+    const report = computeProjectDeadlines(input) as ProjectDeadlinesReport & { planId?: string };
+    if (trimmedPlanId.length > 0) {
+      report.planId = trimmedPlanId;
+    }
+    return report;
   } catch (err) {
     rethrow(err);
   }

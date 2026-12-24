@@ -16,6 +16,7 @@ import type { ProjectDeadlinesReport } from "./types.ts";
 const CRLF = "\r\n";
 
 export interface ICSExportOptions {
+  planId?: string;
   calendarName?: string;
   calendarDescription?: string;
   eventNotice?: string;
@@ -206,12 +207,14 @@ export function renderICS(
   }
 
   const seenUIDCounts = new Map<string, number>();
+  const trimmedPlanId = options.planId?.trim() ?? "";
+  const uidPrefix = trimmedPlanId.length > 0 ? `plan:${trimmedPlanId}|` : "";
 
   for (const m of filtered) {
     const endISO = addDays(m.date, 1);
     if (endISO === undefined) continue;
     // Exclude mutable `m.date` from UID hash so re-importing updated .ics files updates moved deadlines in place (T15).
-    const hashInput = `${m.office}|${m.id}|${m.categoryKey}|${m.title}`;
+    const hashInput = `${uidPrefix}${m.office}|${m.id}|${m.categoryKey}|${m.title}`;
     const hex16 = sha256Hex(hashInput).slice(0, 16);
     const baseUID = `${hex16}@patent-plan.local`;
     const seenCount = (seenUIDCounts.get(baseUID) ?? 0) + 1;
@@ -272,6 +275,9 @@ export function renderDeadlinesICS(
     "filingRoute" in deadlinesInput ? mapDeadlinesSnapshot(deadlinesInput) : deadlinesInput;
   const stamp = dtStampUTC ?? defaultDTStampUTC(snapshot.asOf);
   const effectiveOptions: ICSExportOptions = { ...options };
+  if (effectiveOptions.planId === undefined && snapshot.planId) {
+    effectiveOptions.planId = snapshot.planId;
+  }
   if (effectiveOptions.grantDateForEstimateNote === undefined && snapshot.epPostGrantFork?.grantDate) {
     effectiveOptions.grantDateForEstimateNote = snapshot.epPostGrantFork.grantDate;
   }

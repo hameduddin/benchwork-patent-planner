@@ -553,6 +553,13 @@ function normalizeInputs(raw: unknown): PlanInputsSnapshot {
     assertOfficeCode(k, "inputs.officePriorityDates key");
     return assertCleanDate(v, `inputs.officePriorityDates.${k}`);
   });
+  const officeExamRequestDates =
+    raw.officeExamRequestDates === undefined
+      ? undefined
+      : assertStringMap(raw.officeExamRequestDates, "inputs.officeExamRequestDates", (k, v) => {
+          assertOfficeCode(k, "inputs.officeExamRequestDates key");
+          return assertCleanDate(v, `inputs.officeExamRequestDates.${k}`);
+        });
   const eventDates =
     raw.eventDates === undefined
       ? undefined
@@ -605,6 +612,9 @@ function normalizeInputs(raw: unknown): PlanInputsSnapshot {
   if (pctFilingDate !== undefined) out.pctFilingDate = pctFilingDate;
   if (publicationDate !== undefined) out.publicationDate = publicationDate;
   if (grantDate !== undefined) out.grantDate = grantDate;
+  if (officeExamRequestDates !== undefined && Object.keys(officeExamRequestDates).length > 0) {
+    out.officeExamRequestDates = officeExamRequestDates;
+  }
   if (eventDates !== undefined && Object.keys(eventDates).length > 0) out.eventDates = eventDates;
   return out;
 }
@@ -672,6 +682,8 @@ function normalizeCustomMarkers(raw: unknown): CustomTimelineNote[] {
   });
 }
 
+const VALID_SCENARIO_EP_MODES = new Set(["undecided", "up", "up_plus_validation", "classic"]);
+
 function normalizeCustomScenarios(raw: unknown): FeesScenarioBundleSpec[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > 50) {
@@ -684,12 +696,73 @@ function normalizeCustomScenarios(raw: unknown): FeesScenarioBundleSpec[] {
       throw new InvalidParamsError(`invalid customScenarios[${idx}].name`);
     }
     const offices = assertOfficeArray(sc.offices, `customScenarios[${idx}].offices`);
-    return {
+    const out: FeesScenarioBundleSpec = {
       id: sc.id,
       name: sc.name,
       offices,
       isCustom: typeof sc.isCustom === "boolean" ? sc.isCustom : true,
     };
+    if (sc.epStates !== undefined) {
+      out.epStates = assertEPStateArray(sc.epStates, `customScenarios[${idx}].epStates`);
+    }
+    if (sc.baseRoute !== undefined) {
+      if (typeof sc.baseRoute !== "string" || !VALID_FILING_ROUTES.has(sc.baseRoute)) {
+        throw new InvalidParamsError(`invalid customScenarios[${idx}].baseRoute`);
+      }
+      out.baseRoute = sc.baseRoute as FeeFilingRoute;
+    }
+    if (sc.ro !== undefined) {
+      if (typeof sc.ro !== "string" || !VALID_PCT_ROS.has(sc.ro)) {
+        throw new InvalidParamsError(`invalid customScenarios[${idx}].ro`);
+      }
+      out.ro = sc.ro;
+    }
+    if (sc.isa !== undefined) {
+      if (typeof sc.isa !== "string") {
+        throw new InvalidParamsError(`invalid customScenarios[${idx}].isa`);
+      }
+      out.isa = sc.isa === "" ? "" : assertOfficeCode(sc.isa, `customScenarios[${idx}].isa`);
+    }
+    if (sc.entityTier !== undefined) {
+      if (typeof sc.entityTier !== "string" || !VALID_ENTITY_TIERS.has(sc.entityTier)) {
+        throw new InvalidParamsError(`invalid customScenarios[${idx}].entityTier`);
+      }
+      out.entityTier = sc.entityTier as UnifiedEntityTier;
+    }
+    if (sc.epMode !== undefined) {
+      if (typeof sc.epMode !== "string" || !VALID_SCENARIO_EP_MODES.has(sc.epMode)) {
+        throw new InvalidParamsError(`invalid customScenarios[${idx}].epMode`);
+      }
+      out.epMode = sc.epMode as FeesScenarioBundleSpec["epMode"];
+    }
+    if (sc.officeRoutes !== undefined) {
+      out.officeRoutes = assertStringMap(sc.officeRoutes, `customScenarios[${idx}].officeRoutes`, (k, v) => {
+        assertOfficeCode(k, `customScenarios[${idx}].officeRoutes key`);
+        if (typeof v !== "string" || !VALID_FILING_ROUTES.has(v)) {
+          throw new InvalidParamsError(`invalid office route in customScenarios[${idx}].officeRoutes.${k}`);
+        }
+        return v;
+      }) as Record<string, FeeFilingRoute>;
+    }
+    if (sc.includeAttorneyFees !== undefined) {
+      out.includeAttorneyFees = assertBoolean(
+        sc.includeAttorneyFees,
+        `customScenarios[${idx}].includeAttorneyFees`,
+      );
+    }
+    if (sc.includeTranslationFees !== undefined) {
+      out.includeTranslationFees = assertBoolean(
+        sc.includeTranslationFees,
+        `customScenarios[${idx}].includeTranslationFees`,
+      );
+    }
+    if (sc.isLegacyIncomplete !== undefined) {
+      out.isLegacyIncomplete = assertBoolean(
+        sc.isLegacyIncomplete,
+        `customScenarios[${idx}].isLegacyIncomplete`,
+      );
+    }
+    return out;
   });
 }
 
@@ -1176,6 +1249,26 @@ function epGrantPathFromInputs(inputs: PlanInputsSnapshot): EPGrantPath {
   }
 }
 
+/**
+ * Shared stage & renewal-year normalization used by both browser `planParams` and `evaluatePlanBundleReports`.
+ * Choosing no maintenance years (`includedYears: []`) strips `"maintenance"` and clears the year filter so
+ * year-1 filing/examination/grant items remain intact.
+ */
+export function normalizeStagesAndYears(
+  stages: readonly string[],
+  includedYears?: readonly number[],
+): { includedStages: FeeLifecycleStage[]; includedYears?: number[] } {
+  const hasEmptyYears = includedYears !== undefined && includedYears.length === 0;
+  const includedStages = (
+    hasEmptyYears ? stages.filter((k) => k !== "maintenance") : [...stages]
+  ) as FeeLifecycleStage[];
+  const normalizedYears =
+    includedYears === undefined || includedYears.length === 0 || includedYears.length === 20
+      ? undefined
+      : [...new Set(includedYears)].sort((a, b) => a - b);
+  return { includedStages, includedYears: normalizedYears };
+}
+
 export function evaluatePlanBundleReports(
   inputs: PlanInputsSnapshot,
   data: EngineData,
@@ -1191,6 +1284,10 @@ export function evaluatePlanBundleReports(
   }
   const variablesOverride: Record<string, number> = {};
   if (inputs.searchRequested) variablesOverride.searchRequested = 1;
+  const { includedStages, includedYears } = normalizeStagesAndYears(
+    inputs.selectedStages ?? [],
+    inputs.includedYears,
+  );
 
   const plan = planFees(
     {
@@ -1207,8 +1304,8 @@ export function evaluatePlanBundleReports(
       filingDate: inputs.filingDate,
       grantDate: inputs.grantDate,
       epGrantPath,
-      includedStages: (inputs.selectedStages ?? []) as FeeLifecycleStage[],
-      includedYears: inputs.includedYears,
+      includedStages,
+      includedYears,
       excludedLineIDs: inputs.excludedLineIDs ?? [],
       targetCurrency: inputs.targetCurrency || "USD",
       fxRates,
@@ -1249,8 +1346,10 @@ export function evaluatePlanBundleReports(
       adjustForHolidays: inputs.adjustForHolidays ?? false,
       officeFilingDates: inputs.officeFilingDates ?? {},
       officePriorityDates: inputs.officePriorityDates ?? {},
+      officeExamRequestDates: inputs.officeExamRequestDates ?? {},
       pctFilingDate: inputs.pctFilingDate,
       publicationDate: inputs.publicationDate,
+      eventDates: inputs.eventDates ?? {},
       officeRoutes,
       claimCount: inputs.claimCount,
     },

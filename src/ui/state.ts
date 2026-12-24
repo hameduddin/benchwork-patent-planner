@@ -28,6 +28,7 @@ import {
   type ProjectDateKey,
 } from "../engine/index.ts";
 import { minorUnitsPerMajor } from "../engine/fx.ts";
+import { normalizeStagesAndYears } from "../engine/planBundle.ts";
 import { utf8ByteLength, utf8ByteLengthOfCodePoint } from "../engine/sha256.ts";
 import { addMonths, isDate, isPlausibleDate, todayLocal } from "./dates.ts";
 import { parseRate } from "./money.ts";
@@ -127,6 +128,7 @@ export interface SavedComparisonBundle {
   officeRoutes: Record<string, Route>;
   attorney: boolean;
   translation: boolean;
+  isLegacyIncomplete?: boolean;
 }
 
 export interface State {
@@ -162,6 +164,7 @@ export interface State {
   entityOverrides: Record<string, string>;
   claims: number;
   independent: number;
+  mdc: number;
   pages: string;
   sheets: string;
   attorney: boolean;
@@ -175,6 +178,8 @@ export interface State {
   excluded: string[];
   /** Fee line IDs marked by the user as already paid (excluded from Due Now / Remaining). */
   paidLines?: string[];
+  /** Official examination fee line IDs automatically marked paid per office when recording exam request dates. */
+  autoPaidExamLines?: Record<string, string[]>;
   /** Saved comparison bundles persisted in browser storage with full route & scenario settings. */
   savedComparisons?: SavedComparisonBundle[];
   notes: PlanningNote[];
@@ -234,6 +239,7 @@ export function defaultState(): State {
     entityOverrides: {},
     claims: 20,
     independent: 3,
+    mdc: 0,
     pages: "",
     sheets: "",
     attorney: false,
@@ -246,6 +252,7 @@ export function defaultState(): State {
     manualRates: {},
     excluded: [],
     paidLines: [],
+    autoPaidExamLines: {},
     savedComparisons: [],
     notes: [],
     rules: emptyRuleEdits(),
@@ -523,20 +530,33 @@ export function migrateSavedState(
       )
     : [];
   const savedComparisons = Array.isArray(saved.savedComparisons)
-    ? (saved.savedComparisons as SavedComparisonBundle[]).filter(
-        (b) => b && typeof b.name === "string" && Array.isArray(b.offices),
-      )
+    ? (saved.savedComparisons as SavedComparisonBundle[])
+        .filter((b) => b && typeof b.name === "string" && Array.isArray(b.offices))
+        .map((b) => ({
+          ...b,
+          ...(b.isLegacyIncomplete ? { isLegacyIncomplete: true } : {}),
+        }))
     : [];
   const paidLines = strArr(saved.paidLines, []);
+  const autoPaidExamLines: Record<string, string[]> = {};
+  if (saved.autoPaidExamLines && typeof saved.autoPaidExamLines === "object" && !Array.isArray(saved.autoPaidExamLines)) {
+    for (const [k, v] of Object.entries(saved.autoPaidExamLines as Record<string, unknown>)) {
+      if (Array.isArray(v)) autoPaidExamLines[k] = v.filter((x): x is string => typeof x === "string");
+    }
+  }
   const epStatesSuppressed = strArr(saved.epStatesSuppressed, []);
   const safeClaims =
     typeof saved.claims === "number" && Number.isFinite(saved.claims)
-      ? Math.max(0, Math.min(500, Math.floor(saved.claims)))
+      ? Math.max(0, Math.min(10_000, Math.floor(saved.claims)))
       : base.claims;
   const safeIndep =
     typeof saved.independent === "number" && Number.isFinite(saved.independent)
       ? Math.max(0, Math.min(safeClaims, Math.floor(saved.independent)))
       : Math.min(base.independent, safeClaims);
+  const safeMdc =
+    typeof saved.mdc === "number" && Number.isFinite(saved.mdc)
+      ? Math.max(0, Math.min(10_000, Math.floor(saved.mdc)))
+      : base.mdc;
   const validStages = new Set<string>(STAGES.map((x) => x.key));
   const stages = Array.isArray(saved.stages)
     ? [...new Set(saved.stages.filter((x): x is Stage => typeof x === "string" && validStages.has(x)))]
@@ -622,6 +642,7 @@ export function migrateSavedState(
     entityOverrides,
     claims: safeClaims,
     independent: safeIndep,
+    mdc: safeMdc,
     pages: clampNumStr(saved.pages, base.pages, MAX_LOCAL_PAGES, "pages"),
     sheets: clampNumStr(saved.sheets, base.sheets, MAX_LOCAL_PAGES, "sheets"),
     words: clampNumStr(saved.words, base.words, MAX_LOCAL_WORDS, "word count"),
@@ -633,6 +654,7 @@ export function migrateSavedState(
     years,
     excluded: strArr(saved.excluded, base.excluded),
     paidLines,
+    autoPaidExamLines,
     target:
       typeof saved.target === "string" && minorUnitsPerMajor(saved.target) !== undefined
         ? saved.target
@@ -713,7 +735,7 @@ export function isMeaningfullyCustomized(s: State, base: State = defaultState())
   if (s.years.join(",") !== base.years.join(",")) return true;
   if (s.base !== base.base || s.ro !== base.ro || s.isa !== base.isa || s.entity !== base.entity || s.epMode !== base.epMode) return true;
   if (s.target !== base.target || s.attorney !== base.attorney || s.translation !== base.translation) return true;
-  if (s.claims !== base.claims || s.independent !== base.independent) return true;
+  if (s.claims !== base.claims || s.independent !== base.independent || (s.mdc ?? 0) !== (base.mdc ?? 0)) return true;
   if (s.pages.trim() !== base.pages.trim() || s.sheets.trim() !== base.sheets.trim()) return true;
   if (s.words.trim() !== base.words.trim() || s.claimsWords.trim() !== base.claimsWords.trim()) return true;
   if (s.adjustHolidays !== base.adjustHolidays || s.searchRequested !== base.searchRequested || s.syncPriority !== base.syncPriority) return true;
@@ -777,7 +799,26 @@ export function stateToPlanBundle(
   const annotations = includePrivate
     ? [...(s.annotations ?? [])]
     : (s.annotations ?? []).filter((a) => a.visibility !== "private");
-  const dateSpecs = s.dateSpecs && Object.keys(s.dateSpecs).length > 0 ? s.dateSpecs : hydrateDateSpecsFromFields(s);
+  const rawDateSpecs =
+    s.dateSpecs && Object.keys(s.dateSpecs).length > 0
+      ? structuredClone(s.dateSpecs)
+      : hydrateDateSpecsFromFields(s);
+  const fallbackSpecs = hydrateDateSpecsFromFields(s);
+  const syncSpec = (k: ProjectDateKey, field: DateField) => {
+    const existing = rawDateSpecs[k] ?? fallbackSpecs[k]!;
+    const validDay = isPlausibleDate(field.value) ? field.value : existing.fixedDay;
+    rawDateSpecs[k] = {
+      ...existing,
+      enabled: field.on,
+      fixedDay: existing.mode === "Fixed" || !field.on ? validDay : existing.fixedDay,
+    };
+  };
+  syncSpec("disclosure", s.disclosure);
+  syncSpec("priority", s.priority);
+  syncSpec("filing", s.directFiling);
+  syncSpec("pctFiling", s.pctFiling);
+  syncSpec("grant", s.grant);
+  const dateSpecs = rawDateSpecs;
   const epKind =
     s.epMode === "classic"
       ? "classicValidation"
@@ -821,6 +862,11 @@ export function stateToPlanBundle(
     Object.keys(safeAttorneyOverrides).length === 0 &&
     Object.keys(safeTranslationOverrides).length === 0 &&
     !customMarkers.some((m) => m.note.trim().length > 0);
+  const safeClaims = Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(10_000, Math.floor(Number(s.claims)))) : 0;
+  const safeIndep = Number.isFinite(Number(s.independent))
+    ? Math.max(0, Math.min(safeClaims, Math.floor(Number(s.independent))))
+    : 0;
+  const safeMdc = Number.isFinite(Number(s.mdc)) ? Math.max(0, Math.min(10_000, Math.floor(Number(s.mdc)))) : 0;
 
   const bundle: PlanBundleEnvelope = {
     schemaVersion: 1,
@@ -835,12 +881,12 @@ export function stateToPlanBundle(
       offices: activeOffices(s),
       entityTier: s.entity,
       entityOverrides: { ...s.entityOverrides },
-      filingRoute: pctActive(s) ? "pctNationalPhase" : "direct",
+      filingRoute: s.base === "pct" ? "pctNationalPhase" : "direct",
       officeRoutes: { ...s.officeRoutes },
       pctISA: pctActive(s) ? s.isa || undefined : undefined,
-      claimCount: s.claims,
-      independentCount: s.independent,
-      multipleDependentClaims: 0,
+      claimCount: safeClaims,
+      independentCount: safeIndep,
+      multipleDependentClaims: safeMdc,
       pages: pagesNum,
       sheets: sheetsNum,
       wordCount: wordsNum,
@@ -882,7 +928,16 @@ export function stateToPlanBundle(
       id: `saved_${i + 1}`,
       name: b.name,
       offices: [...b.offices],
-      epStates: b.epStates && b.epStates.length > 0 ? [...b.epStates] : undefined,
+      epStates: [...b.epStates],
+      baseRoute: b.base === "pct" ? "pctNationalPhase" : "direct",
+      ro: b.ro,
+      isa: b.isa,
+      entityTier: b.entity,
+      epMode: b.epMode,
+      officeRoutes: { ...b.officeRoutes },
+      includeAttorneyFees: b.attorney,
+      includeTranslationFees: b.translation,
+      ...(b.isLegacyIncomplete ? { isLegacyIncomplete: true } : {}),
       isCustom: true,
     })),
     annotations,
@@ -904,20 +959,18 @@ export function stateToPlanBundle(
     bundle.mutedOffices = [...s.muted];
     bundle.officeOrder = [...nationalOffices(s)];
   }
-  if (epKind === "undecided" && s.epStates.length > 0) {
-    bundle.epTargetStates = [...s.epStates];
-  }
+  bundle.epTargetStates = [...s.epStates];
   const inactiveDates: Record<string, string> = {};
-  const inactivePairs: [string, DateField][] = [
-    ["disclosure", s.disclosure],
-    ["priority", s.priority],
-    ["filing", s.directFiling],
-    ["pctFiling", s.pctFiling],
-    ["publication", s.publication],
-    ["grant", s.grant],
+  const inactivePairs: [string, DateField, boolean][] = [
+    ["disclosure", s.disclosure, Boolean(s.disclosure.on)],
+    ["priority", s.priority, Boolean(priorityDate(s))],
+    ["filing", s.directFiling, Boolean(directFilingDate(s))],
+    ["pctFiling", s.pctFiling, Boolean(pctFilingDate(s))],
+    ["publication", s.publication, Boolean(s.publication.on)],
+    ["grant", s.grant, Boolean(grantDate(s))],
   ];
-  for (const [dk, df] of inactivePairs) {
-    if (!df.on && isPlausibleDate(df.value)) {
+  for (const [dk, df, isEffective] of inactivePairs) {
+    if ((!df.on || !isEffective) && isPlausibleDate(df.value)) {
       inactiveDates[dk] = df.value;
     }
   }
@@ -940,29 +993,31 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
   const roOffice = inp.offices.find((o) => o.startsWith("WO."));
   const national = inp.offices.filter((o) => !o.startsWith("WO."));
   const muted = (bundle.mutedOffices ?? []).filter((o) => !o.startsWith("WO."));
-  next.base = inp.filingRoute === "pctNationalPhase" || roOffice ? "pct" : "direct";
+  next.base = inp.filingRoute === "pctNationalPhase" ? "pct" : "direct";
   if (roOffice && VALID_PCT_ROS.has(roOffice)) next.ro = roOffice;
   if (inp.pctISA) next.isa = inp.pctISA;
   else if (roOffice === "WO.IB") next.isa = "";
-  // Preserve exact office list & order (including empty `[]` and muted/excluded offices' original positions).
+  // Preserve exact office list & order (including empty `[]`, muted offices, and WO.* when hybrid direct base).
   if (bundle.officeOrder && bundle.officeOrder.length > 0) {
     const allowed = new Set([...national, ...muted]);
     const ordered = bundle.officeOrder.filter((o) => allowed.has(o));
     for (const o of [...national, ...muted]) {
       if (!ordered.includes(o)) ordered.push(o);
     }
-    next.offices = ordered;
+    next.offices = roOffice && next.base === "direct" ? [...ordered, roOffice] : ordered;
   } else {
-    next.offices = [...new Set([...national, ...muted])];
+    const baseOffices = [...new Set([...national, ...muted])];
+    next.offices = roOffice && next.base === "direct" ? [...baseOffices, roOffice] : baseOffices;
   }
   next.muted = muted.filter((o) => !national.includes(o));
   next.officeRoutes = { ...(inp.officeRoutes as Record<string, Route>) };
   next.entity = (inp.entityTier as Entity) || "standard";
   next.entityOverrides = { ...(inp.entityOverrides ?? {}) };
-  if (inp.claimCount !== undefined) next.claims = Math.max(0, Math.min(500, Math.floor(inp.claimCount)));
+  if (inp.claimCount !== undefined) next.claims = Math.max(0, Math.min(10_000, Math.floor(inp.claimCount)));
   if (inp.independentCount !== undefined) {
     next.independent = Math.max(0, Math.min(next.claims, Math.floor(inp.independentCount)));
   }
+  next.mdc = Math.max(0, Math.min(10_000, Math.floor(inp.multipleDependentClaims ?? 0)));
   next.pages = inp.pages !== undefined ? String(inp.pages) : "";
   next.sheets = inp.sheets !== undefined ? String(inp.sheets) : "";
   next.words = inp.wordCount !== undefined ? String(inp.wordCount) : next.words;
@@ -976,12 +1031,12 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
           : "up"
         : "undecided";
   const states =
-    inp.epGrantPathKind === "classicValidation"
-      ? inp.epClassicStates
-      : inp.epAdditionalClassicStates.length > 0
-        ? inp.epAdditionalClassicStates
-        : bundle.epTargetStates && bundle.epTargetStates.length > 0
-          ? bundle.epTargetStates
+    bundle.epTargetStates !== undefined
+      ? bundle.epTargetStates
+      : inp.epGrantPathKind === "classicValidation"
+        ? inp.epClassicStates
+        : inp.epAdditionalClassicStates.length > 0
+          ? inp.epAdditionalClassicStates
           : next.epStates;
   next.epStates = [...states];
   if (Array.isArray(inp.selectedStages)) next.stages = inp.selectedStages as Stage[];
@@ -1004,16 +1059,30 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
     if (fromSpec && isPlausibleDate(fromSpec)) return fromSpec;
     return fallback;
   };
+  const specEnabled = (k: ProjectDateKey, fallback: boolean): boolean =>
+    bundle.dateSpecs?.[k]?.enabled !== undefined ? Boolean(bundle.dateSpecs[k]!.enabled) : fallback;
   next.disclosure = {
-    on: Boolean(inp.disclosureDate),
+    on: specEnabled("disclosure", Boolean(inp.disclosureDate)),
     value: inp.disclosureDate ?? inactiveVal("disclosure", next.disclosure.value),
     kind: inp.disclosureKind === "planned" ? "planned" : "existing",
   };
-  next.priority = { on: Boolean(inp.priorityDate), value: inp.priorityDate ?? inactiveVal("priority", next.priority.value) };
-  next.directFiling = { on: Boolean(inp.filingDate), value: inp.filingDate ?? inactiveVal("filing", next.directFiling.value) };
-  next.pctFiling = { on: Boolean(inp.pctFilingDate), value: inp.pctFilingDate ?? inactiveVal("pctFiling", next.pctFiling.value) };
+  next.priority = {
+    on: specEnabled("priority", Boolean(inp.priorityDate)),
+    value: inp.priorityDate ?? inactiveVal("priority", next.priority.value),
+  };
+  next.directFiling = {
+    on: specEnabled("filing", Boolean(inp.filingDate)),
+    value: inp.filingDate ?? inactiveVal("filing", next.directFiling.value),
+  };
+  next.pctFiling = {
+    on: specEnabled("pctFiling", Boolean(inp.pctFilingDate)),
+    value: inp.pctFilingDate ?? inactiveVal("pctFiling", next.pctFiling.value),
+  };
   next.publication = { on: Boolean(inp.publicationDate), value: inp.publicationDate ?? inactiveVal("publication", next.publication.value) };
-  next.grant = { on: Boolean(inp.grantDate), value: inp.grantDate ?? inactiveVal("grant", next.grant.value) };
+  next.grant = {
+    on: specEnabled("grant", Boolean(inp.grantDate)),
+    value: inp.grantDate ?? inactiveVal("grant", next.grant.value),
+  };
   next.officeFiling = { ...(inp.officeFilingDates ?? {}) };
   next.officePriority = { ...(inp.officePriorityDates ?? {}) };
   next.officeExamRequest = { ...(inp.officeExamRequestDates ?? {}) };
@@ -1039,19 +1108,34 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
   next.savedComparisons = Array.isArray(bundle.customScenarios)
     ? bundle.customScenarios
         .filter((cs) => cs && typeof cs.name === "string" && Array.isArray(cs.offices))
-        .map((cs) => ({
-          name: cs.name,
-          offices: [...cs.offices],
-          base: next.base,
-          ro: next.ro,
-          isa: next.isa,
-          entity: next.entity,
-          epMode: next.epMode,
-          epStates: Array.isArray(cs.epStates) && cs.epStates.length > 0 ? [...cs.epStates] : [...next.epStates],
-          officeRoutes: { ...next.officeRoutes },
-          attorney: next.attorney,
-          translation: next.translation,
-        }))
+        .map((cs) => {
+          const legacyIncomplete =
+            Boolean(cs.isLegacyIncomplete) ||
+            cs.baseRoute === undefined ||
+            cs.entityTier === undefined ||
+            cs.epMode === undefined ||
+            cs.includeAttorneyFees === undefined ||
+            cs.includeTranslationFees === undefined;
+          return {
+            name: cs.name,
+            offices: [...cs.offices],
+            base:
+              cs.baseRoute === "pctNationalPhase"
+                ? "pct"
+                : cs.baseRoute === "direct"
+                  ? "direct"
+                  : next.base,
+            ro: cs.ro ?? next.ro,
+            isa: cs.isa ?? next.isa,
+            entity: (cs.entityTier as Entity | undefined) ?? next.entity,
+            epMode: (cs.epMode as EPMode | undefined) ?? next.epMode,
+            epStates: Array.isArray(cs.epStates) ? [...cs.epStates] : [...next.epStates],
+            officeRoutes: cs.officeRoutes ? { ...(cs.officeRoutes as Record<string, Route>) } : { ...next.officeRoutes },
+            attorney: cs.includeAttorneyFees ?? next.attorney,
+            translation: cs.includeTranslationFees ?? next.translation,
+            ...(legacyIncomplete ? { isLegacyIncomplete: true } : {}),
+          };
+        })
     : [];
   reconcileEPStatesWithOffices(next);
   return next;
@@ -1431,8 +1515,7 @@ export function planParams(
   const st = overrides.epMode ? { ...s, epMode: overrides.epMode } : s;
   const offices = overrides.offices ?? activeOffices(s);
   const guidance = epPathGuidanceFor(st, epMembership, offices, asOf);
-  // N27: Choosing no maintenance years (`s.years = []`) omits renewal/maintenance fees without removing filing fees.
-  const stages = s.years.length === 0 ? s.stages.filter((k) => k !== "maintenance") : s.stages;
+  const { includedStages: stages, includedYears } = normalizeStagesAndYears(s.stages, s.years);
   const phases = [...new Set(stages.map((k) => STAGES.find((x) => x.key === k)!.phase))];
   const pages = positiveInt(s.pages);
   const sheets = positiveInt(s.sheets);
@@ -1441,10 +1524,11 @@ export function planParams(
   const pct = pctActive(s);
   const variablesOverride: Record<string, number> = {};
   if (s.searchRequested) variablesOverride.searchRequested = 1;
-  const safeClaims = Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(500, Math.floor(Number(s.claims)))) : 0;
+  const safeClaims = Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(10_000, Math.floor(Number(s.claims)))) : 0;
   const safeIndep = Number.isFinite(Number(s.independent))
     ? Math.max(0, Math.min(safeClaims, Math.floor(Number(s.independent))))
     : 0;
+  const safeMdc = Number.isFinite(Number(s.mdc)) ? Math.max(0, Math.min(10_000, Math.floor(Number(s.mdc)))) : 0;
   const params: Record<string, unknown> = {
     offices,
     entityTier: s.entity,
@@ -1452,11 +1536,11 @@ export function planParams(
     filingRoute: s.base === "pct" ? "pctNationalPhase" : "direct",
     claimCount: safeClaims,
     independentCount: safeIndep,
-    multipleDependentClaims: 0,
+    multipleDependentClaims: safeMdc,
     claimCountsByOffice: {},
     epGrantPath: epGrantPath(st, guidance),
     includedPhases: phases,
-    includedYears: s.years.length === 20 || s.years.length === 0 ? undefined : [...s.years].sort((a, b) => a - b),
+    includedYears,
     excludedLineIDs: s.excluded,
     targetCurrency: s.target,
     fxRates,
@@ -1495,7 +1579,9 @@ export function planParams(
 export function deadlineParams(s: State, asOf: string, fxRates: Record<string, FXRate>, epMembership: EPMembershipData): Record<string, unknown> {
   const pct = pctActive(s);
   const guidance = epPathGuidanceFor(s, epMembership, undefined, asOf);
+  const trimmedPlanId = s.planId?.trim() ?? "";
   const params: Record<string, unknown> = {
+    ...(trimmedPlanId.length > 0 ? { planId: trimmedPlanId } : {}),
     offices: activeOffices(s),
     entityTier: s.entity,
     entityOverrides: s.entityOverrides,
@@ -1515,7 +1601,7 @@ export function deadlineParams(s: State, asOf: string, fxRates: Record<string, F
       Object.entries(s.eventDates ?? {}).filter(([k, v]) => /^[a-z0-9._-]+$/i.test(k) && isDate(v)),
     ),
     officeRoutes: officeRoutesMap(s),
-    claimCount: Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(500, Math.floor(Number(s.claims)))) : 0,
+    claimCount: Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(10_000, Math.floor(Number(s.claims)))) : 0,
     surface: "app",
   };
   if (s.isa && pct) params.pctISA = s.isa;

@@ -80,7 +80,7 @@ import { exportKind, initRulesUI, openImporter, openRulesEditor } from "./rulesU
 import type { CSVKind } from "./csv.ts";
 import { esc, escUi } from "./html.ts";
 import { formatMinor, parseRate } from "./money.ts";
-import { neededCurrencies, renderSidebar } from "./sidebar.ts";
+import { neededCurrencies, renderSidebar, setSidebarExamFeeHints } from "./sidebar.ts";
 import {
   ALL_TIP_IDS,
   createTipsSessionState,
@@ -168,7 +168,7 @@ import {
   createWhatIfState,
   mountTimelineCanvas,
 } from "./timelineCanvas.ts";
-import type { DeadlinesReport, FeeSourceEntry, FXRate, PlanReport, Stage } from "./types.ts";
+import type { DeadlinesReport, FeeSourceEntry, FXRate, PlanLine, PlanReport, Stage } from "./types.ts";
 
 /** Where the fee data is served: the page can say so with data-src on #pf-app. */
 const DATA = document.getElementById("pf-app")?.dataset.src ?? "/tools/patent-planner/data/";
@@ -593,6 +593,35 @@ let fxInflight: Promise<void> | undefined;
 // ---------------------------------------------------------------------------
 // Engine runs
 
+function officialExamLinesForOffice(s: State, office: string): PlanLine[] {
+  const code = office.trim().toUpperCase();
+  if (typeof engine !== "undefined" && engine) {
+    try {
+      const cleanState: State = { ...s, attorney: false, translation: false };
+      const report = planFees(
+        planParams(cleanState, ctx.asOf, ctx.rates, ctx.cat.epMembership) as never,
+        engine,
+      ) as unknown as PlanReport;
+      return report.lines.filter(
+        (l) =>
+          l.included &&
+          l.office.trim().toUpperCase() === code &&
+          l.kind === "official" &&
+          l.stage === "examination",
+      );
+    } catch {
+      // Fall back to existing plan lines if partial inputs cannot evaluate full plan
+    }
+  }
+  return (ctx.plan?.lines ?? []).filter(
+    (l) =>
+      l.included &&
+      l.office.trim().toUpperCase() === code &&
+      l.kind === "official" &&
+      l.stage === "examination",
+  );
+}
+
 function runPlan(overrides: Parameters<typeof planParams>[4] = {}): PlanReport {
   return planFees(planParams(ctx.s, ctx.asOf, ctx.rates, ctx.cat.epMembership, overrides) as never, engine) as unknown as PlanReport;
 }
@@ -736,6 +765,30 @@ function recompute(opts: { deferRender?: boolean; skipSave?: boolean } = {}) {
       ctx.dlError = errorText(e);
     }
   }
+  if (ctx.cat?.examRequestOffices?.length && engine) {
+    const hints: Record<string, { lineIds: string[]; amountLabel?: string }> = {};
+    const activeSet = new Set(active.map((o) => o.toUpperCase()));
+    for (const office of ctx.cat.examRequestOffices) {
+      const code = office.trim().toUpperCase();
+      if (!activeSet.has(code)) continue;
+      const lines = officialExamLinesForOffice(s, code);
+      if (lines.length > 0) {
+        const byCur = new Map<string, { minor: number; mupm: number }>();
+        for (const l of lines) {
+          const prev = byCur.get(l.currency);
+          if (prev) prev.minor += l.amountMinor;
+          else byCur.set(l.currency, { minor: l.amountMinor, mupm: l.minorUnitsPerMajor });
+        }
+        const amountLabel = [...byCur.entries()]
+          .map(([c, info]) => formatMinor(info.minor, c, info.mupm))
+          .join(" + ");
+        hints[code] = { lineIds: lines.map((l) => l.id), amountLabel };
+      }
+    }
+    setSidebarExamFeeHints(hints);
+  } else {
+    setSidebarExamFeeHints({});
+  }
   if (opts.deferRender) {
     if (!opts.skipSave) persistState(s);
     scheduleDeferredRender(pendingPointerDownInRoot ? 180 : 0);
@@ -767,14 +820,28 @@ function computeCompareRowsForState(s: State): CompareRow[] {
   const currentBaseParams = planParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams;
   const currentRoPrefix = pctActive(s) ? [s.ro] : [];
   return scenarios.map((sc) => {
+    const sb = sc.savedBundle;
     const bundle: FeesScenarioBundleSpec = {
       id: sc.id,
       name: sc.name,
       offices: sc.offices,
       isCustom: Boolean(sc.removable),
+      ...(sb
+        ? {
+            epStates: [...sb.epStates],
+            baseRoute: (sb.base === "pct" ? "pctNationalPhase" : "direct") as "direct" | "pctNationalPhase",
+            ro: sb.ro,
+            isa: sb.isa,
+            entityTier: sb.entity,
+            epMode: sb.epMode,
+            officeRoutes: { ...sb.officeRoutes },
+            includeAttorneyFees: sb.attorney,
+            includeTranslationFees: sb.translation,
+            ...(sb.isLegacyIncomplete ? { isLegacyIncomplete: true } : {}),
+          }
+        : {}),
     };
     const translationOffices = sc.offices.filter((o) => ctx.cat.sources[o]?.translationRequired === "required");
-    const sb = sc.savedBundle;
     const scenarioState: State = sb
       ? {
           ...s,
@@ -793,10 +860,11 @@ function computeCompareRowsForState(s: State): CompareRow[] {
       ? (planParams(scenarioState, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams)
       : currentBaseParams;
     const roPrefix = sb ? (sb.base === "pct" ? [sb.ro] : []) : currentRoPrefix;
-    const routeLabel =
+    const baseRouteLabel =
       (sb ? sb.base : s.base) === "pct"
         ? `PCT (RO/${(sb ? sb.ro : s.ro).slice(3)})`
         : "Direct";
+    const routeLabel = sb?.isLegacyIncomplete ? `${baseRouteLabel} · Legacy (verify)` : baseRouteLabel;
     try {
       const [engineRow] = compareScenarios({
         bundles: [bundle],
@@ -932,6 +1000,16 @@ function render(opts: { skipSave?: boolean } = {}) {
       `<div class="pf-callout error pf-row pf-between pf-wrap" role="alert" data-testid="share-error-banner">
         <span><strong>Shared plan link could not be loaded:</strong> ${esc(ctx.shareError)}</span>
         <button type="button" class="pf-btn" data-act="dismiss-share-error">Dismiss</button>
+      </div>`,
+    );
+  }
+  const hasLegacyIncompleteScenarios =
+    (s.savedComparisons ?? []).some((b) => b.isLegacyIncomplete) &&
+    Boolean(s.open.compare || s.open.feeLens === "compare");
+  if (hasLegacyIncompleteScenarios) {
+    globalBanners.push(
+      `<div class="pf-callout warn pf-small" role="status" data-testid="legacy-scenario-warning">
+        <strong>Legacy comparison warning:</strong> One or more saved comparison bundles lack full route, entity, or professional-fee settings and are inheriting defaults from the active plan. Verify or re-save them before relying on quotes.
       </div>`,
     );
   }
@@ -2386,6 +2464,7 @@ function downloadICS(target: ShareFeedbackTarget = "bar"): boolean {
     return false;
   }
   const icsText = buildCalendarICS(targetDl, ctx.asOf, {
+    planId: ctx.s.planId,
     includePastDue: summaryDlg.includePastDueICS,
     includeDisclaimer: true,
     alarmDays: summaryDlg.icsAlarmDays,
@@ -2894,6 +2973,8 @@ function act(el: HTMLElement, ev: Event) {
         if (nextBase === "pct") {
           s.open.npeMinimized = false;
           if (liveTotalEl) liveTotalEl.textContent = "PCT route enabled.";
+        } else {
+          s.offices = s.offices.filter((o) => !o.startsWith("WO."));
         }
         syncLinkedDates(s);
       });
@@ -3132,23 +3213,40 @@ function act(el: HTMLElement, ev: Event) {
       return update((s) => {
         delete s.officeFiling[v];
       });
-    case "office-exam-on":
-      return update((s) => {
-        s.officeExamRequest = { ...(s.officeExamRequest ?? {}) };
+    case "office-exam-on": {
+      captureUndoSnapshot();
+      const code = v.trim().toUpperCase();
+      const officialLines = officialExamLinesForOffice(s, v);
+      const fil =
+        s.officeFiling[v] ??
+        (routeFor(s, v) === "pctNationalPhase" ? pctFilingDate(s) : directFilingDate(s)) ??
+        filingDate(s);
+      update((st) => {
+        st.officeExamRequest = { ...(st.officeExamRequest ?? {}) };
+        st.autoPaidExamLines = { ...(st.autoPaidExamLines ?? {}) };
         if (input.checked) {
-          const fil = s.officeFiling[v] ?? (routeFor(s, v) === "pctNationalPhase" ? pctFilingDate(s) : directFilingDate(s)) ?? filingDate(s) ?? ctx.asOf;
-          s.officeExamRequest[v] = fil;
-          const paid = new Set(s.paidLines ?? []);
-          for (const line of ctx.plan?.lines ?? []) {
-            if (line.included && line.office.toUpperCase() === v.toUpperCase() && line.stage === "examination") {
-              paid.add(line.id);
-            }
-          }
-          s.paidLines = [...paid];
+          st.officeExamRequest[v] = fil && isDate(fil) ? fil : ctx.asOf;
+          const prevPaid = new Set(st.paidLines ?? []);
+          const newlyAuto = officialLines.map((l) => l.id).filter((id) => !prevPaid.has(id));
+          st.paidLines = [...prevPaid, ...newlyAuto];
+          st.autoPaidExamLines[code] = newlyAuto;
         } else {
-          delete s.officeExamRequest[v];
+          delete st.officeExamRequest[v];
+          const autoSet = new Set(st.autoPaidExamLines[code] ?? []);
+          if (autoSet.size > 0) {
+            st.paidLines = (st.paidLines ?? []).filter((id) => !autoSet.has(id));
+          }
+          delete st.autoPaidExamLines[code];
         }
       });
+      showToast(
+        input.checked
+          ? `Recorded ${code} exam request${officialLines.length > 0 ? " and marked official exam fee paid" : ""}.`
+          : `Cleared ${code} exam request.`,
+        true,
+      );
+      return;
+    }
     case "office-exam-date": {
       const prev = ctx.s.officeExamRequest?.[v];
       const rawVal = input.value.trim();
@@ -3164,18 +3262,49 @@ function act(el: HTMLElement, ev: Event) {
         s.officeExamRequest = { ...(s.officeExamRequest ?? {}), [v]: rawVal };
       }, { deferRender: true });
     }
-    case "exam-at-filing":
-      return update((s) => {
-        const fil = s.officeFiling[v] ?? (routeFor(s, v) === "pctNationalPhase" ? pctFilingDate(s) : directFilingDate(s)) ?? filingDate(s) ?? ctx.asOf;
-        s.officeExamRequest = { ...(s.officeExamRequest ?? {}), [v]: fil };
-        const paid = new Set(s.paidLines ?? []);
-        for (const line of ctx.plan?.lines ?? []) {
-          if (line.included && line.office.toUpperCase() === v.toUpperCase() && line.stage === "examination") {
-            paid.add(line.id);
+    case "exam-at-filing": {
+      const fil =
+        s.officeFiling[v] ??
+        (routeFor(s, v) === "pctNationalPhase" ? pctFilingDate(s) : directFilingDate(s)) ??
+        filingDate(s);
+      if (!fil || !isDate(fil)) {
+        flash(el.closest(".pf-officedates") ?? el, "Enter a filing date first before recording exam requested at filing.");
+        return;
+      }
+      captureUndoSnapshot();
+      const code = v.trim().toUpperCase();
+      const officialLines = officialExamLinesForOffice(s, v);
+      update((st) => {
+        st.officeExamRequest = { ...(st.officeExamRequest ?? {}), [v]: fil };
+        st.autoPaidExamLines = { ...(st.autoPaidExamLines ?? {}) };
+        const prevPaid = new Set(st.paidLines ?? []);
+        const newlyAuto = officialLines.map((l) => l.id).filter((id) => !prevPaid.has(id));
+        st.paidLines = [...prevPaid, ...newlyAuto];
+        st.autoPaidExamLines[code] = newlyAuto;
+      });
+      showToast(`Recorded ${code} exam requested at filing (${prettyDate(fil)}).`, true);
+      return;
+    }
+    case "office-exam-paid": {
+      captureUndoSnapshot();
+      const code = v.trim().toUpperCase();
+      const officialLines = officialExamLinesForOffice(s, v);
+      const ids = officialLines.map((l) => l.id);
+      const idSet = new Set(ids);
+      update((st) => {
+        if (input.checked) {
+          st.paidLines = [...new Set([...(st.paidLines ?? []), ...ids])];
+        } else {
+          st.paidLines = (st.paidLines ?? []).filter((id) => !idSet.has(id));
+          if (st.autoPaidExamLines?.[code]) {
+            const nextAuto = { ...(st.autoPaidExamLines ?? {}) };
+            delete nextAuto[code];
+            st.autoPaidExamLines = nextAuto;
           }
         }
-        s.paidLines = [...paid];
-      });
+      }, { compute: false });
+      return;
+    }
     case "search-requested":
       return update((s) => {
         s.searchRequested = input.checked;
@@ -3213,10 +3342,10 @@ function act(el: HTMLElement, ev: Event) {
       const notices = { ...(ctx.inputNotices ?? {}) };
       delete notices.claims;
       delete notices.independent;
-      if (Number.isFinite(parsed) && parsed > 500) {
-        notices.claims = "Claims capped at the maximum of 500.";
+      if (Number.isFinite(parsed) && parsed > 10_000) {
+        notices.claims = "Claims capped at the maximum of 10,000.";
       }
-      const nextClaims = Math.max(0, Math.min(500, Math.floor(Number.isFinite(parsed) ? parsed : 0)));
+      const nextClaims = Math.max(0, Math.min(10_000, Math.floor(Number.isFinite(parsed) ? parsed : 0)));
       if (s.independent > nextClaims) {
         notices.independent = `Independent claims adjusted from ${s.independent} to ${nextClaims} to match total claims.`;
       }
@@ -3237,6 +3366,20 @@ function act(el: HTMLElement, ev: Event) {
       ctx.inputNotices = notices;
       return update((s) => {
         s.independent = Math.max(0, Math.min(s.claims, Math.floor(Number.isFinite(parsed) ? parsed : 0)));
+      }, { deferRender: true });
+    }
+    case "mdc": {
+      const raw = input.value.trim();
+      const parsed = raw === "" ? 0 : Number(raw);
+      const notices = { ...(ctx.inputNotices ?? {}) };
+      delete notices.mdc;
+      if (Number.isFinite(parsed) && parsed > 10_000) {
+        notices.mdc = "Multiple dependent claims capped at the maximum of 10,000.";
+      }
+      const nextMdc = Math.max(0, Math.min(10_000, Math.floor(Number.isFinite(parsed) ? parsed : 0)));
+      ctx.inputNotices = notices;
+      return update((s) => {
+        s.mdc = nextMdc;
       }, { deferRender: true });
     }
     case "pages":

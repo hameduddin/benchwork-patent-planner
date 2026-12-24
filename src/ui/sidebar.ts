@@ -8,7 +8,7 @@ import {
   wipoPCTTimeLimitsURL,
 } from "../engine/index.ts";
 import { officeName, type Ctx } from "./ctx.ts";
-import { prettyDate } from "./dates.ts";
+import { isDate, prettyDate } from "./dates.ts";
 import { card, checkbox, esc, escUi, link, seg } from "./html.ts";
 import { eligibleEventsForCtx, renderSidebarActiveEvents } from "./eventsPopover.ts";
 import { formatMinor } from "./money.ts";
@@ -41,6 +41,15 @@ const EP_MODES: readonly EPMode[] = ["undecided", "up", "up_plus_validation", "c
 
 /** Open state of the date help notes; set from the page state before the sidebar renders. */
 let helpState: Record<string, unknown> = {};
+
+/** Cached official examination fee line IDs & formatted totals per office for Deadlines-tab parity. */
+let examFeeHints: Record<string, { lineIds: string[]; amountLabel?: string }> = {};
+
+export function setSidebarExamFeeHints(
+  hints: Record<string, { lineIds: string[]; amountLabel?: string }>,
+): void {
+  examFeeHints = hints;
+}
 
 /** Renders a collapsible `<details>` card in Sidebar mode, or a non-collapsible `<section>` card in Fullscreen Settings mode. */
 function settingsCard(id: string, title: string, badge: string, open: unknown, isFull: boolean, body: string): string {
@@ -494,8 +503,45 @@ function dates(ctx: Ctx, forceOpen = false): string {
             ? `<div class="pf-row">${checkbox("search-requested", s.searchRequested, "Search requested before examination (§ 43 PatG)", 'title="Adds the DE search fee and reduces the examination fee. Without it no search fee is due."')}</div>`
             : "";
           const examActual = s.officeExamRequest?.[o];
+          const officeFil = s.officeFiling[o] ?? (isPCT ? pctDate : directDate) ?? src?.filingDate;
+          const hasFilingDate = Boolean(officeFil && isDate(officeFil));
+          const planOfficialExamLines = (ctx.plan?.lines ?? []).filter(
+            (l) =>
+              l.included &&
+              l.office.toUpperCase() === o.toUpperCase() &&
+              l.kind === "official" &&
+              l.stage === "examination",
+          );
+          const hint = examFeeHints[o.toUpperCase()];
+          const examLineIds =
+            planOfficialExamLines.length > 0
+              ? planOfficialExamLines.map((l) => l.id)
+              : (hint?.lineIds ?? []);
+          const examAmountLabel =
+            planOfficialExamLines.length > 0
+              ? (() => {
+                  const byCur = new Map<string, { minor: number; mupm: number }>();
+                  for (const l of planOfficialExamLines) {
+                    const prev = byCur.get(l.currency);
+                    if (prev) prev.minor += l.amountMinor;
+                    else byCur.set(l.currency, { minor: l.amountMinor, mupm: l.minorUnitsPerMajor });
+                  }
+                  return [...byCur.entries()]
+                    .map(([c, info]) => formatMinor(info.minor, c, info.mupm))
+                    .join(" + ");
+                })()
+              : hint?.amountLabel;
+          const paidSet = new Set(s.paidLines ?? []);
+          const allExamPaid = examLineIds.length > 0 && examLineIds.every((id) => paidSet.has(id));
+          const atFilingBtn = hasFilingDate
+            ? `<button type="button" class="pf-linkbtn" data-act="exam-at-filing" data-v="${esc(o)}" title="Set actual examination request date to filing date (${esc(officeFil!)}), clear the timing notice, and mark only the official examination fee as paid">Requested at filing</button>`
+            : `<button type="button" class="pf-linkbtn" data-act="exam-at-filing" data-v="${esc(o)}" disabled title="Enter a filing date first to record exam requested at filing">Requested at filing (enter filing date)</button>`;
+          const examPaidRow =
+            examActual && examLineIds.length > 0
+              ? `<div class="pf-row">${checkbox("office-exam-paid", allExamPaid, `Official exam fee paid${examAmountLabel ? ` (${esc(examAmountLabel)})` : ""}`, `data-v="${esc(o)}" title="Marks only the official examination fee as paid, leaving estimated attorney and translation fees unpaid"`)}</div>`
+              : "";
           const examRow = examReqSet.has(o.toUpperCase())
-            ? `<div class="pf-row pf-wrap">${checkbox("office-exam-on", !!examActual, "Actual Exam Requested", `data-v="${esc(o)}" title="Records when examination was actually requested for this office. Replaces the outer statutory cutoff on the timeline, clears the examination-request timing notice, and marks this office’s examination fee as Paid."`)}${examActual ? `<input type="date" class="pf-input" min="1900-01-01" max="2199-12-31" data-act="office-exam-date" aria-label="Actual examination request date for ${esc(o)}" data-v="${esc(o)}" value="${esc(examActual)}"/>` : `<button type="button" class="pf-linkbtn" data-act="exam-at-filing" data-v="${esc(o)}" title="Set actual examination request date to filing date, clear the timing notice, and mark this office’s examination fee as Paid">Requested at filing</button>`}</div>`
+            ? `<div class="pf-row pf-wrap">${checkbox("office-exam-on", !!examActual, "Actual Exam Requested", `data-v="${esc(o)}" title="Records when examination was actually requested for this office. Replaces the outer statutory cutoff on the timeline, clears the examination-request timing notice, and marks only the official examination fee as paid."`)}${examActual ? `<input type="date" class="pf-input" min="1900-01-01" max="2199-12-31" data-act="office-exam-date" aria-label="Actual examination request date for ${esc(o)}" data-v="${esc(o)}" value="${esc(examActual)}"/>` : atFilingBtn}</div>${examPaidRow}`
             : "";
           const officeHasEvents = eligibleEventsForCtx(ctx, o).length > 0;
           const eventBtn = officeHasEvents
@@ -583,21 +629,24 @@ function years(ctx: Ctx, forceOpen = false): string {
 
 function entity(ctx: Ctx, forceOpen = false): string {
   const { s } = ctx;
-  const safeClaims = Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(500, Math.floor(Number(s.claims)))) : 0;
+  const safeClaims = Number.isFinite(Number(s.claims)) ? Math.max(0, Math.min(10_000, Math.floor(Number(s.claims)))) : 0;
   const safeIndep = Number.isFinite(Number(s.independent))
     ? Math.max(0, Math.min(safeClaims, Math.floor(Number(s.independent))))
     : 0;
+  const safeMdc = Number.isFinite(Number(s.mdc)) ? Math.max(0, Math.min(10_000, Math.floor(Number(s.mdc)))) : 0;
   const pagesInvalid = s.pages.trim() !== "" && !wordsValid(s.pages);
   const sheetsInvalid = s.sheets.trim() !== "" && !wordsValid(s.sheets);
   const notices: string[] = [];
   if (ctx.inputNotices?.claims) notices.push(ctx.inputNotices.claims);
   if (ctx.inputNotices?.independent) notices.push(ctx.inputNotices.independent);
+  if (ctx.inputNotices?.mdc) notices.push(ctx.inputNotices.mdc);
   if (pagesInvalid) notices.push(`Pages "${s.pages.trim()}" is not counted. Enter a whole number using digits only, such as 1200.`);
   if (sheetsInvalid) notices.push(`Sheets "${s.sheets.trim()}" is not counted. Enter a whole number using digits only, such as 120.`);
   const out = `<div class="pf-label">Entity Status</div>${seg("entity", [["standard", "Standard"], ["small", "Small / SME"], ["micro", "Micro"]], s.entity)}${entityByOffice(ctx)}
     <div class="pf-grid2 pf-gap">
-      <label class="pf-field">Claims: <input type="number" min="0" max="500" class="pf-input" data-act="claims" value="${esc(safeClaims)}"/></label>
+      <label class="pf-field">Claims: <input type="number" min="0" max="10000" class="pf-input" data-act="claims" value="${esc(safeClaims)}"/></label>
       <label class="pf-field">Indep: <input type="number" min="0" max="${esc(safeClaims)}" class="pf-input" data-act="independent" value="${esc(safeIndep)}"/></label>
+      <label class="pf-field">Multiple Dep.: <input type="number" min="0" max="10000" class="pf-input" data-act="mdc" value="${esc(safeMdc)}" title="Multiple dependent claims count"/></label>
       <label class="pf-field">Pages: <input type="text" inputmode="numeric" placeholder="0" class="pf-input${pagesInvalid ? " edited" : ""}" data-act="pages" value="${esc(s.pages)}"${pagesInvalid ? ' aria-invalid="true"' : ""}/></label>
       <label class="pf-field">Sheets: <input type="text" inputmode="numeric" placeholder="0" class="pf-input${sheetsInvalid ? " edited" : ""}" data-act="sheets" value="${esc(s.sheets)}"${sheetsInvalid ? ' aria-invalid="true"' : ""}/></label>
     </div>

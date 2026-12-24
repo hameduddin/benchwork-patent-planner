@@ -6,7 +6,14 @@ import { evaluateEPPathGuidance } from "./epPathGuidance.ts";
 import { InvalidParamsError } from "./errors.ts";
 import { isDirectOnlyOffice } from "./feeRules.ts";
 import { planFees } from "./service.ts";
-import type { EngineData, EPGrantPath, UnifiedFeePlanParams } from "./types.ts";
+import type {
+  EngineData,
+  EPGrantPath,
+  EPGrantPathMode,
+  FeeFilingRoute,
+  UnifiedEntityTier,
+  UnifiedFeePlanParams,
+} from "./types.ts";
 
 /** Default EPC states used when no explicit `--ep-states` are supplied (`EPCountrySelection.defaultStates`). */
 export const DEFAULT_EP_STATES: readonly string[] = ["DE", "FR", "GB"] as const;
@@ -32,6 +39,15 @@ export interface FeesScenarioBundleSpec {
   offices: string[];
   epStates?: string[];
   isCustom?: boolean;
+  baseRoute?: FeeFilingRoute;
+  ro?: string;
+  isa?: string;
+  entityTier?: UnifiedEntityTier;
+  epMode?: EPGrantPathMode;
+  officeRoutes?: Record<string, FeeFilingRoute>;
+  includeAttorneyFees?: boolean;
+  includeTranslationFees?: boolean;
+  isLegacyIncomplete?: boolean;
 }
 
 export interface FeesScenarioComparisonRow {
@@ -75,17 +91,33 @@ export function compareScenarios(options: CompareScenariosOptions): FeesScenario
 
   return bundles.map((bundle) => {
     const normalizedOffices = bundle.offices.map((o) => o.trim().toUpperCase()).filter((o) => o.length > 0);
-    const fullOffices = [...roPrefix.filter((ro) => !normalizedOffices.includes(ro)), ...normalizedOffices];
+    const effectiveRoPrefix =
+      bundle.baseRoute === "direct"
+        ? []
+        : bundle.ro
+          ? [bundle.ro]
+          : roPrefix;
+    const fullOffices = [
+      ...effectiveRoPrefix.filter((ro) => !normalizedOffices.includes(ro)),
+      ...normalizedOffices,
+    ];
     const rawEPStates = bundle.epStates ?? defaultEPStates;
     const reconciledEP = reconcileEPStatesWithOfficesList(fullOffices, rawEPStates);
 
     const hasPCTActive =
-      roPrefix.length > 0 ||
-      baseParams.filingRoute === "pctNationalPhase" ||
-      fullOffices.some((o) => o.startsWith("WO.")) ||
-      (baseParams.offices ?? []).some((o) => o.trim().toUpperCase().startsWith("WO.")) ||
-      Object.values(baseParams.officeRoutes ?? {}).includes("pctNationalPhase");
-    const officeRoutes = { ...(baseParams.officeRoutes ?? {}) };
+      bundle.baseRoute !== undefined
+        ? bundle.baseRoute === "pctNationalPhase" ||
+          effectiveRoPrefix.length > 0 ||
+          fullOffices.some((o) => o.startsWith("WO.")) ||
+          Object.values(bundle.officeRoutes ?? {}).includes("pctNationalPhase")
+        : effectiveRoPrefix.length > 0 ||
+          baseParams.filingRoute === "pctNationalPhase" ||
+          fullOffices.some((o) => o.startsWith("WO.")) ||
+          (baseParams.offices ?? []).some((o) => o.trim().toUpperCase().startsWith("WO.")) ||
+          Object.values(baseParams.officeRoutes ?? {}).includes("pctNationalPhase");
+    const officeRoutes: Record<string, FeeFilingRoute> = bundle.officeRoutes
+      ? { ...bundle.officeRoutes }
+      : { ...(baseParams.officeRoutes ?? {}) };
     for (const off of fullOffices) {
       if (isDirectOnlyOffice(off, data.presets)) {
         officeRoutes[off] = "direct";
@@ -94,29 +126,48 @@ export function compareScenarios(options: CompareScenariosOptions): FeesScenario
       }
     }
 
-    const baseEPPath: EPGrantPath = baseParams.epGrantPath ?? { undecided: {} };
     let epGrantPath: EPGrantPath;
-    if ("undecided" in baseEPPath) {
-      epGrantPath = { undecided: {} };
-    } else if ("unitaryPatent" in baseEPPath) {
-      const existingAdditional = baseEPPath.unitaryPatent.additionalClassicStates;
-      if (existingAdditional.length === 0) {
-        // Pure UP: never inject defaultEPStates into additionalClassicStates (Swift fix 2548758).
+    if (bundle.epMode !== undefined) {
+      if (bundle.epMode === "undecided") {
+        epGrantPath = { undecided: {} };
+      } else if (bundle.epMode === "up") {
         epGrantPath = { unitaryPatent: { additionalClassicStates: [] } };
-      } else {
-        const baseAdditional = bundle.epStates ?? existingAdditional;
-        const reconciledAdditional = reconcileEPStatesWithOfficesList(fullOffices, baseAdditional);
+      } else if (bundle.epMode === "up_plus_validation") {
         const guidance = evaluateEPPathGuidance({
-          selectedStates: reconciledAdditional,
+          selectedStates: reconciledEP,
           nationalStates: fullOffices,
           grantDate: baseParams.grantDate,
           asOf: baseParams.asOf,
           officialReferences: data.officialReferences,
         });
         epGrantPath = { unitaryPatent: { additionalClassicStates: guidance.nonUPStates } };
+      } else {
+        epGrantPath = { classicValidation: { states: reconciledEP } };
       }
     } else {
-      epGrantPath = { classicValidation: { states: reconciledEP } };
+      const baseEPPath: EPGrantPath = baseParams.epGrantPath ?? { undecided: {} };
+      if ("undecided" in baseEPPath) {
+        epGrantPath = { undecided: {} };
+      } else if ("unitaryPatent" in baseEPPath) {
+        const existingAdditional = baseEPPath.unitaryPatent.additionalClassicStates;
+        if (existingAdditional.length === 0) {
+          // Pure UP: never inject defaultEPStates into additionalClassicStates (Swift fix 2548758).
+          epGrantPath = { unitaryPatent: { additionalClassicStates: [] } };
+        } else {
+          const baseAdditional = bundle.epStates ?? existingAdditional;
+          const reconciledAdditional = reconcileEPStatesWithOfficesList(fullOffices, baseAdditional);
+          const guidance = evaluateEPPathGuidance({
+            selectedStates: reconciledAdditional,
+            nationalStates: fullOffices,
+            grantDate: baseParams.grantDate,
+            asOf: baseParams.asOf,
+            officialReferences: data.officialReferences,
+          });
+          epGrantPath = { unitaryPatent: { additionalClassicStates: guidance.nonUPStates } };
+        }
+      } else {
+        epGrantPath = { classicValidation: { states: reconciledEP } };
+      }
     }
 
     const params: UnifiedFeePlanParams = {
@@ -124,6 +175,11 @@ export function compareScenarios(options: CompareScenariosOptions): FeesScenario
       offices: fullOffices,
       officeRoutes,
       epGrantPath,
+      ...(bundle.baseRoute !== undefined ? { filingRoute: bundle.baseRoute } : {}),
+      ...(bundle.isa !== undefined ? { pctISA: bundle.isa || undefined } : {}),
+      ...(bundle.entityTier !== undefined ? { entityTier: bundle.entityTier } : {}),
+      ...(bundle.includeAttorneyFees !== undefined ? { includeAttorneyFees: bundle.includeAttorneyFees } : {}),
+      ...(bundle.includeTranslationFees !== undefined ? { includeTranslationFees: bundle.includeTranslationFees } : {}),
     };
 
     const report = planFees(params, data);

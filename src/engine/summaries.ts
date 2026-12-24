@@ -163,6 +163,7 @@ export interface PriorityRestorationAlertItem {
 }
 
 export interface DeadlinesSnapshot {
+  planId?: string;
   asOf: string;
   milestones: MilestoneItem[];
   graceAlerts: GraceAlertItem[];
@@ -554,8 +555,11 @@ export function mapPlanSnapshot(report: FeePlannerReport): FeePlanSnapshot {
   };
 }
 
-export function mapDeadlinesSnapshot(report: ProjectDeadlinesReport): DeadlinesSnapshot {
+export function mapDeadlinesSnapshot(report: ProjectDeadlinesReport & { planId?: string }): DeadlinesSnapshot {
+  const rawPlanId = (report as { planId?: unknown }).planId;
+  const trimmedPlanId = typeof rawPlanId === "string" ? rawPlanId.trim() : "";
   return {
+    ...(trimmedPlanId.length > 0 ? { planId: trimmedPlanId } : {}),
     asOf: report.asOf,
     milestones: report.milestones.map((m) => ({
       id: m.id,

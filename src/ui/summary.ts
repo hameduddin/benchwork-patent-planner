@@ -458,6 +458,7 @@ export function renderSummaryDialog(
         <button type="button" class="pf-btn" data-act="sum-download-ics" ${input.deadlines ? "" : "disabled"} title="Download RFC 5545 calendar (${esc(asOf)})">Download Calendar (.ics)${exportCount > 0 ? ` (${exportCount})` : ""}</button>
       </span>
     </div>
+    <p class="pf-muted pf-small" data-testid="ics-uid-note">Calendar event UIDs are scoped to this plan. Re-importing an updated .ics for the same plan updates dates in place; if replacing an older export or switching to a copy, remove earlier calendar events or use a fresh calendar.</p>
     <div class="pf-summary-exports" role="group" aria-label="Export plan formats">
       <div class="pf-summary-exports-head">Share &amp; Export Files &middot; <span class="pf-pill">${dlg.shareSafe ? "Prepare Share-Safe copy" : "Save full backup"}</span></div>
       <div class="pf-row pf-wrap">
@@ -481,7 +482,7 @@ export const ICS_ESTIMATE_DISCLAIMER =
 export function buildCalendarICS(
   deadlines: ProjectDeadlinesReport,
   asOf: string,
-  options: { includePastDue?: boolean; includeDisclaimer?: boolean; alarmDays?: number[]; grantDate?: string } = {},
+  options: { includePastDue?: boolean; includeDisclaimer?: boolean; alarmDays?: number[]; grantDate?: string; planId?: string } = {},
 ): string {
   const includeDisclaimer = options.includeDisclaimer ?? true;
   const grantLabel = (() => {
@@ -491,6 +492,7 @@ export function buildCalendarICS(
     return mon ? `${d} ${mon} ${y}` : prettyDate(options.grantDate);
   })();
   return renderDeadlinesICS(deadlines, defaultDTStampUTC(asOf), {
+    planId: options.planId ?? (deadlines as { planId?: string }).planId,
     includePastDue: options.includePastDue ?? true,
     alarmDaysBefore: options.alarmDays ?? [30, 7],
     includeDisclaimer,
