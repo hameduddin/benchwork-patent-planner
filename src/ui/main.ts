@@ -164,6 +164,7 @@ import {
 } from "./summary.ts";
 import {
   TIMELINE_SPANS,
+  buildTimelineA11yControlsHtml,
   buildTimelineRenderParts,
   createWhatIfState,
   mountTimelineCanvas,
@@ -275,6 +276,10 @@ let lastSavedStateJSON: string | undefined = (() => {
     return undefined;
   }
 })();
+let lastEditedSettingSelector = "";
+let renamingPlanActive = false;
+let lastSavedAtLabel = "";
+let lastSuccessfulPlanSummary = false;
 let lastChipRemoveAt = 0;
 let lastChipRemoveX = -1;
 let lastChipRemoveY = -1;
@@ -309,6 +314,7 @@ function persistState(s: State): boolean {
   const res = saveStateResult(s);
   if (res.ok) {
     lastSavedStateJSON = res.raw;
+    lastSavedAtLabel = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     ctx.saveError = undefined;
     return true;
   }
@@ -736,62 +742,80 @@ function recompute(opts: { deferRender?: boolean; skipSave?: boolean } = {}) {
       ctx.filingSources = undefined;
     }
   }
-  if (s.mode === "fees") {
-    if (s.stages.length && active.length) {
-      try {
-        ctx.plan = runPlan();
-        ctx.routeCompare = computeRouteComparison();
-        if ((active.includes("EP") || active.includes("EP-UP")) && (s.stages.includes("grant") || s.stages.includes("maintenance"))) {
-          const baseParams = planParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams;
-          ctx.epRoutes = computeEPRouteEstimates(planFees, baseParams, ctx.epGuidance, engine);
+      if (s.mode === "fees") {
+        if (s.stages.length && active.length) {
+          try {
+            ctx.plan = runPlan();
+            lastSuccessfulPlanSummary = true;
+            ctx.routeCompare = computeRouteComparison();
+            if ((active.includes("EP") || active.includes("EP-UP")) && (s.stages.includes("grant") || s.stages.includes("maintenance"))) {
+              const baseParams = planParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams;
+              ctx.epRoutes = computeEPRouteEstimates(planFees, baseParams, ctx.epGuidance, engine);
+            }
+          } catch (e) {
+            ctx.planError = errorText(e);
+          }
         }
-      } catch (e) {
-        ctx.planError = errorText(e);
-      }
-    }
-    // Keep the comparison current whenever NPE tiers, Full Comparison lens, or prior compare rows are active (N14).
-    const tiersActive =
-      Boolean(s.open.compare) ||
-      s.open.feeLens === "compare" ||
-      (s.open.npeTab === "tiers" && (Boolean(s.open.npeExpanded) || (pctActive(s) && s.open.npeMinimized !== true)));
-    if (ctx.activeFeeFilter && ctx.plan) {
-      const hasMatch = ctx.plan.lines.some((l) => l.included && lineMatchesFeeFilter(l, ctx));
-      if (!hasMatch) ctx.activeFeeFilter = undefined;
-    } else if (!ctx.plan) {
-      ctx.activeFeeFilter = undefined;
-    }
-    if (ctx.plan && (tiersActive || (ctx.compare && ctx.compare.rows.length > 0))) runCompare();
-  } else if (active.length) {
-    try {
-      ctx.dl = computeDeadlines(deadlineParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as never, engine) as unknown as DeadlinesReport;
-    } catch (e) {
-      ctx.dlError = errorText(e);
-    }
-  }
-  if (ctx.cat?.examRequestOffices?.length && engine) {
-    const hints: Record<string, { lineIds: string[]; amountLabel?: string }> = {};
-    const activeSet = new Set(active.map((o) => o.toUpperCase()));
-    for (const office of ctx.cat.examRequestOffices) {
-      const code = office.trim().toUpperCase();
-      if (!activeSet.has(code)) continue;
-      const lines = officialExamLinesForOffice(s, code);
-      if (lines.length > 0) {
-        const byCur = new Map<string, { minor: number; mupm: number }>();
-        for (const l of lines) {
-          const prev = byCur.get(l.currency);
-          if (prev) prev.minor += l.amountMinor;
-          else byCur.set(l.currency, { minor: l.amountMinor, mupm: l.minorUnitsPerMajor });
+        // Keep the comparison current whenever NPE tiers, Full Comparison lens, or prior compare rows are active (N14).
+        const tiersActive =
+          Boolean(s.open.compare) ||
+          s.open.feeLens === "compare" ||
+          (s.open.npeTab === "tiers" && (Boolean(s.open.npeExpanded) || (pctActive(s) && s.open.npeMinimized !== true)));
+        if (ctx.activeFeeFilter && ctx.plan) {
+          const hasMatch = ctx.plan.lines.some((l) => l.included && lineMatchesFeeFilter(l, ctx));
+          if (!hasMatch) ctx.activeFeeFilter = undefined;
+        } else if (!ctx.plan) {
+          ctx.activeFeeFilter = undefined;
         }
-        const amountLabel = [...byCur.entries()]
-          .map(([c, info]) => formatMinor(info.minor, c, info.mupm))
-          .join(" + ");
-        hints[code] = { lineIds: lines.map((l) => l.id), amountLabel };
+        if (ctx.plan && (tiersActive || (ctx.compare && ctx.compare.rows.length > 0))) runCompare();
+      } else if (active.length) {
+        try {
+          ctx.dl = computeDeadlines(deadlineParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as never, engine) as unknown as DeadlinesReport;
+          lastSuccessfulPlanSummary = true;
+        } catch (e) {
+          ctx.dlError = errorText(e);
+        }
       }
-    }
-    setSidebarExamFeeHints(hints);
-  } else {
-    setSidebarExamFeeHints({});
-  }
+      if (ctx.cat?.examRequestOffices?.length && engine) {
+        const hints: Record<string, { lineIds: string[]; amountLabel?: string; profAmountLabel?: string }> = {};
+        const activeSet = new Set(active.map((o) => o.toUpperCase()));
+        const fmtLineAmounts = (list: PlanLine[]) => {
+          const byCur = new Map<string, { minor: number; mupm: number }>();
+          for (const l of list) {
+            const prev = byCur.get(l.currency);
+            if (prev) prev.minor += l.amountMinor;
+            else byCur.set(l.currency, { minor: l.amountMinor, mupm: l.minorUnitsPerMajor });
+          }
+          return [...byCur.entries()]
+            .map(([c, info]) => formatMinor(info.minor, c, info.mupm))
+            .join(" + ");
+        };
+        for (const office of ctx.cat.examRequestOffices) {
+          const code = office.trim().toUpperCase();
+          if (!activeSet.has(code)) continue;
+          const lines = officialExamLinesForOffice(s, code);
+          if (lines.length > 0) {
+            const amountLabel = fmtLineAmounts(lines);
+            let profAmountLabel: string | undefined;
+            if ((s.attorney || s.translation) && engine) {
+              try {
+                const pFull = planParams(s, ctx.asOf, ctx.rates, ctx.cat.epMembership) as unknown as UnifiedFeePlanParams;
+                const repFull = planFees(pFull, engine);
+                const profLines = (repFull.lines as unknown as PlanLine[]).filter(
+                  (l) => l.included && l.office.toUpperCase() === code && l.stage === "examination" && l.kind !== "official",
+                );
+                if (profLines.length > 0) profAmountLabel = fmtLineAmounts(profLines);
+              } catch {
+                profAmountLabel = undefined;
+              }
+            }
+            hints[code] = { lineIds: lines.map((l) => l.id), amountLabel, profAmountLabel };
+          }
+        }
+        setSidebarExamFeeHints(hints);
+      } else {
+        setSidebarExamFeeHints({});
+      }
   if (opts.deferRender) {
     if (!opts.skipSave) persistState(s);
     scheduleDeferredRender(pendingPointerDownInRoot ? 180 : 0);
@@ -1201,15 +1225,39 @@ const SCENARIO_PILLS: { id: string; title: string; sub: string }[] = [
 function syncChromeAndSlots() {
   const s = ctx.s;
   const settingsLayout = s.open.settingsLayout === "full" || s.open.settingsLayout === "off" ? s.open.settingsLayout : "sidebar";
+  const mobileView =
+    s.open.mobileView === "settings" || settingsLayout === "full" ? "settings" : "results";
   if (layoutEl) {
     layoutEl.classList.toggle("pf-settings-full", settingsLayout === "full");
     layoutEl.classList.toggle("pf-settings-off", settingsLayout === "off");
+    layoutEl.classList.toggle("pf-mobile-settings", mobileView === "settings");
+    layoutEl.classList.toggle("pf-mobile-results", mobileView !== "settings");
   }
   document.querySelectorAll<HTMLButtonElement>('[data-act="settings-layout"]').forEach((b) => {
     const on = b.dataset.v === settingsLayout;
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", String(on));
   });
+  if (typeof document !== "undefined" && typeof document.createElement === "function") {
+    const toolbarRight = document.querySelector<HTMLElement>(".pf-toolbar .pf-right");
+    const desktopSeg = document.querySelector<HTMLElement>(".pf-settings-seg");
+    if (toolbarRight && desktopSeg && !document.getElementById("pf-mobile-view-seg")) {
+      const mSeg = document.createElement("div");
+      mSeg.id = "pf-mobile-view-seg";
+      mSeg.className = "pf-seg pf-mobile-view-seg";
+      mSeg.setAttribute("role", "group");
+      mSeg.setAttribute("aria-label", "Mobile panel view");
+      mSeg.innerHTML =
+        `<button type="button" data-act="mobile-view" data-v="settings" aria-pressed="${mobileView === "settings"}">Settings</button>` +
+        `<button type="button" data-act="mobile-view" data-v="results" aria-pressed="${mobileView === "results"}">Results</button>`;
+      desktopSeg.after(mSeg);
+    }
+    document.querySelectorAll<HTMLButtonElement>('[data-act="mobile-view"]').forEach((b) => {
+      const on = b.dataset.v === mobileView;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  }
 
   const scenariosHidden = Boolean(s.open.scenariosHidden);
   const revealBtn = document.getElementById("pf-examples-reveal");
@@ -1337,21 +1385,118 @@ function syncChromeAndSlots() {
     restoreSlotEl.innerHTML = blocks.join("");
   }
 
+  if (
+    typeof document !== "undefined" &&
+    typeof document.createElement === "function" &&
+    layoutEl?.parentElement
+  ) {
+    let idBar = document.getElementById("pf-identity-bar");
+    if (!idBar) {
+      idBar = document.createElement("div");
+      idBar.id = "pf-identity-bar";
+      idBar.className = "pf-identity-bar";
+      idBar.setAttribute("role", "region");
+      idBar.setAttribute("aria-label", "Plan identity and save status");
+      idBar.setAttribute("data-testid", "plan-identity-bar");
+      layoutEl.parentElement.insertBefore(idBar, layoutEl);
+    }
+    const scopeLabel = s.open.activeExample
+      ? "Example"
+      : s.open.importedPlan
+        ? "Imported plan"
+        : "Scratch plan";
+    const planIdShort = s.planId?.trim() || "draft";
+    const defaultTitle = `Patent Plan (${activeOffices(s).join(", ") || "Draft"})`;
+    const planTitle = s.title?.trim() || defaultTitle;
+    const isRenaming = typeof renamingPlanActive !== "undefined" && renamingPlanActive;
+    const hasSaved = typeof lastSavedStateJSON !== "undefined" && lastSavedStateJSON !== undefined;
+    const savedTime = typeof lastSavedAtLabel !== "undefined" && lastSavedAtLabel ? ` (${lastSavedAtLabel})` : "";
+    const saveBadge = ctx.saveError
+      ? `<span class="pf-pill warn" role="status">Unsaved &middot; <button type="button" class="pf-linkbtn" data-act="storage-retry-save">Retry</button></span>`
+      : ctx.storageConflict
+        ? `<span class="pf-pill warn" role="status">Auto-save paused</span>`
+        : hasSaved
+          ? `<span class="pf-pill grace-broad" role="status">Saved on this device${esc(savedTime)}</span>`
+          : `<span class="pf-pill" role="status">Local browser workspace</span>`;
+
+    const isDefaultAssumptions =
+      typeof isMeaningfullyCustomized === "function" &&
+      !isMeaningfullyCustomized(s) &&
+      !s.open.activeExample;
+    const hasWhatIfPreview = Boolean(
+      ctx.whatIf && (ctx.whatIf.session.isWhatIfActive || Object.keys(ctx.whatIf.markerDrafts).length > 0),
+    );
+    const hasGuardrailPreview = Boolean(ctx.guardrailPreview);
+    const hasCalcError = Boolean(s.mode === "fees" ? ctx.planError : ctx.dlError);
+    const calcBadge = hasWhatIfPreview
+      ? `<span class="pf-pill warn">Preview &middot; <button type="button" class="pf-linkbtn" data-act="whatif-revert">Revert</button> / <button type="button" class="pf-linkbtn" data-act="whatif-apply">Apply</button></span>`
+      : hasGuardrailPreview
+        ? `<span class="pf-pill warn">Preview &middot; <button type="button" class="pf-linkbtn" data-act="guardrail-dismiss">Revert</button> / <button type="button" class="pf-linkbtn" data-act="${esc(ctx.guardrailPreview!.applyAct)}"${ctx.guardrailPreview!.applyValue ? ` data-v="${esc(ctx.guardrailPreview!.applyValue)}"` : ""}>Apply</button></span>`
+        : hasCalcError
+          ? `<span class="pf-pill warn">${typeof lastSuccessfulPlanSummary !== "undefined" && lastSuccessfulPlanSummary ? "Showing previous estimate" : "Estimate unavailable"}</span>`
+          : ctx.compare?.stale
+            ? `<span class="pf-pill warn">Showing previous estimate</span>`
+            : isDefaultAssumptions
+              ? `<span class="pf-pill warn">Default assumptions</span>`
+              : `<span class="pf-pill">Estimate current</span>`;
+
+    const missingFXCount = s.mode === "fees" ? (ctx.plan?.missingFXCurrencies.length ?? 0) : 0;
+    const missingFXBtn =
+      missingFXCount > 0
+        ? `<button type="button" class="pf-btn pf-btn-xs on" data-act="resolve-missing-fx" data-testid="identity-resolve-fx">Resolve ${missingFXCount} missing rate${missingFXCount === 1 ? "" : "s"}</button>`
+        : "";
+
+    const titleHtml = isRenaming
+      ? `<span class="pf-row pf-wrap">
+          <input type="text" id="pf-plan-title-input" class="pf-input pf-select-sm" value="${esc(planTitle)}" aria-label="Plan title" maxlength="120"/>
+          <button type="button" class="pf-btn pf-btn-xs on" data-act="rename-plan-save">Save</button>
+          <button type="button" class="pf-btn pf-btn-xs" data-act="rename-plan-cancel">Cancel</button>
+        </span>`
+      : `<span class="pf-row pf-wrap">
+          <strong class="pf-identity-title">${escUi(planTitle)}</strong>
+          <code class="pf-muted pf-small">${esc(planIdShort)}</code>
+          <button type="button" class="pf-linkbtn pf-small" data-act="rename-plan" aria-label="Rename plan">Rename</button>
+        </span>`;
+
+    idBar.innerHTML = `<div class="pf-identity-left pf-row pf-wrap">
+        <span class="pf-tag">${esc(scopeLabel)}</span>
+        ${titleHtml}
+      </div>
+      <div class="pf-identity-right pf-row pf-wrap">
+        ${saveBadge}
+        ${calcBadge}
+        ${missingFXBtn}
+      </div>`;
+  }
+
   if (scenariosSlotEl) {
     if (scenariosHidden) {
       scenariosSlotEl.innerHTML = "";
     } else {
       const activeId = typeof s.open.activeExample === "string" ? s.open.activeExample : "";
-      scenariosSlotEl.innerHTML = `<div class="pf-scenario-strip" data-demo="btn-examples" data-testid="starter-scenarios-strip">
-        <span class="pf-scenario-label">Start from:</span>
-        <div class="pf-scenario-pills">
-          ${SCENARIO_PILLS.map(
-            (p) =>
-              `<button type="button" class="pf-scenario-pill${activeId === p.id ? " on" : ""}" data-act="scenario-load" data-v="${esc(p.id)}" aria-pressed="${activeId === p.id}"><strong>${esc(p.title)}</strong> <span>${esc(p.sub)}</span></button>`,
-          ).join("")}
+      const activeTitle = SCENARIO_PILLS.find((p) => p.id === activeId)?.title;
+      scenariosSlotEl.innerHTML = `<details class="pf-examples-chooser" data-section="examplesChooser"${s.open.examplesChooser ? " open" : ""} data-testid="examples-chooser">
+        <summary class="pf-examples-summary">
+          <span class="pf-row pf-wrap">
+            <strong>Examples</strong>
+            <span class="pf-muted pf-small">(4 starter plans)</span>
+            ${activeTitle ? `<span class="pf-pill">${esc(activeTitle)}</span>` : ""}
+          </span>
+          <span class="pf-row pf-wrap">
+            <span class="pf-muted pf-small">Browse presets</span>
+            <button type="button" class="pf-btn pf-btn-ghost pf-scenario-hide" data-act="scenarios-toggle" data-v="hide" title="Collapse starter examples into Examples button">Hide &times;</button>
+          </span>
+        </summary>
+        <div class="pf-scenario-strip" data-demo="btn-examples" data-testid="starter-scenarios-strip">
+          <span class="pf-scenario-label">Start from:</span>
+          <div class="pf-scenario-pills">
+            ${SCENARIO_PILLS.map(
+              (p) =>
+                `<button type="button" class="pf-scenario-pill${activeId === p.id ? " on" : ""}" data-act="scenario-load" data-v="${esc(p.id)}" aria-pressed="${activeId === p.id}"><strong>${esc(p.title)}</strong> <span>${esc(p.sub)}</span></button>`,
+            ).join("")}
+          </div>
         </div>
-        <button type="button" class="pf-btn pf-btn-ghost pf-scenario-hide" data-act="scenarios-toggle" data-v="hide" title="Collapse starter examples into Examples button">Hide &times;</button>
-      </div>`;
+      </details>`;
     }
   }
   renderToastSlot();
@@ -1582,14 +1727,19 @@ function updateTotalAccessibilityAndMobileBar() {
   if (s.mode === "fees" && ctx.plan) {
     const natCount = activeOffices(s).filter((o) => !o.startsWith("WO.")).length;
     const customTag = countEdits(s.rules) > 0 ? ' <span class="pf-pill custom">Custom rules</span>' : "";
+    const missingN = ctx.plan.missingFXCurrencies.length;
+    const fxAction =
+      missingN > 0
+        ? ` <button type="button" class="pf-btn pf-btn-xs on" data-act="resolve-missing-fx">Resolve ${missingN} rate${missingN === 1 ? "" : "s"}</button>`
+        : "";
     mobileBarEl.innerHTML = `<span><span class="pf-muted pf-small">Est. total (${natCount} office${natCount === 1 ? "" : "s"}):</span> <span class="pf-mobile-bar-total">${esc(totalText)}</span>${customTag}</span>
-      <a class="pf-linkbtn" href="#pf-main">View breakdown</a>`;
+      <span class="pf-row pf-wrap">${fxAction}<a class="pf-linkbtn" href="#pf-main" data-act="jump-results">View breakdown</a></span>`;
   } else if (s.mode === "deadlines" && ctx.dl) {
     const { items } = visibleItems(ctx);
     const upcoming = items.find((i) => !i.pastDue && i.date >= ctx.asOf && i.category !== "userDate");
     const nextText = upcoming ? `${prettyDate(upcoming.date)} · ${upcoming.title}` : `${items.length} deadlines`;
     mobileBarEl.innerHTML = `<span class="pf-small"><strong>${upcoming ? "Next:" : "Deadlines:"}</strong> ${escUi(nextText)}</span>
-      <a class="pf-linkbtn" href="#pf-main">View deadlines</a>`;
+      <a class="pf-linkbtn" href="#pf-main" data-act="jump-results">View deadlines</a>`;
   } else {
     mobileBarEl.innerHTML = "";
   }
@@ -1642,6 +1792,7 @@ function snapshotUI() {
       return (
         `${prefix}[data-act="${CSS.escape(el.dataset.act)}"]` +
         (el.dataset.k !== undefined ? `[data-k="${CSS.escape(el.dataset.k)}"]` : "") +
+        (el.dataset.markerId !== undefined ? `[data-marker-id="${CSS.escape(el.dataset.markerId)}"]` : "") +
         (el.dataset.v !== undefined ? `[data-v="${CSS.escape(el.dataset.v)}"]` : "") +
         (el.dataset.anchor !== undefined ? `[data-anchor="${CSS.escape(el.dataset.anchor)}"]` : "")
       );
@@ -1708,6 +1859,7 @@ let whatIfDebounce: ReturnType<typeof setTimeout> | undefined;
 function patchTimelineInPlace() {
   const svg = mainEl.querySelector<SVGSVGElement>(".pf-tl-svg");
   const whatIfSlot = mainEl.querySelector<HTMLElement>("[data-tl-whatif-slot]");
+  const a11ySlot = mainEl.querySelector<HTMLElement>("[data-tl-a11y-slot]");
   if (!svg || !ctx.dl) return;
   const { items } = visibleItems(ctx);
   if (!items.length) return;
@@ -1718,6 +1870,9 @@ function patchTimelineInPlace() {
   svg.setAttribute("viewBox", `0 0 ${parts.width} ${parts.height}`);
   svg.innerHTML = parts.svgInner;
   if (whatIfSlot) whatIfSlot.innerHTML = parts.bannerHtml;
+  if (a11ySlot && !ctx.whatIf?.draggingKey && !ctx.whatIf?.draggingMarkerId) {
+    a11ySlot.innerHTML = buildTimelineA11yControlsHtml(ctx, ctx.whatIf);
+  }
 }
 
 function zoomTimeline(dir: "in" | "out") {
@@ -2232,7 +2387,19 @@ function buildSummaryContext(shareSafe = ctx.shareSafeExport ?? summaryDlg.share
     ? (s.annotations ?? []).filter((a) => a.visibility !== "private")
     : (s.annotations ?? [])
   ).map(annotationAsSummaryOpenItem);
+  const privateNotes = (s.annotations ?? []).filter((a) => a.visibility === "private").length;
+  const quoteOffices = new Set([...Object.keys(s.attorneyOverrides), ...Object.keys(s.translationOverrides)]).size;
+  const markerNotesCount = s.notes.filter((n) => (n.note ?? "").trim().length > 0).length;
+  const planTitle = s.title?.trim() || `Patent Plan (${active.join(", ") || "Draft"})`;
   return {
+    planId: s.planId,
+    planTitle,
+    activeOffices: active.map(officeLabel),
+    excludedCounts: {
+      privateNotes,
+      quoteOverrides: quoteOffices,
+      markerNotes: markerNotesCount,
+    },
     plan,
     deadlines,
     filteredDeadlines,
@@ -2310,10 +2477,23 @@ function exportPlanBundleAction(target: ShareFeedbackTarget = "modal", opts: { i
     const json = encodePlanBundle(bundle, includePrivate);
     download(`${bundle.planId}.ptplan.json`, "application/json", json);
     const actualShareSafe = JSON.parse(json).shareSafe === true;
+    const privNotesN = (ctx.s.annotations ?? []).filter((a) => a.visibility === "private").length;
+    const quoteN = new Set([...Object.keys(ctx.s.attorneyOverrides), ...Object.keys(ctx.s.translationOverrides)]).size;
+    const markerNoteN = ctx.s.notes.filter((n) => (n.note ?? "").trim().length > 0).length;
+    const officesCount = bundle.inputs.offices.length;
+    const dlCount = ctx.dl?.milestones?.length ?? 0;
+    const detailBits = [
+      bundle.title,
+      `${officesCount} office${officesCount === 1 ? "" : "s"}`,
+      dlCount > 0 ? `${dlCount} dates` : "",
+      mode === "shareSafe" && (privNotesN || quoteN || markerNoteN)
+        ? `excluded ${privNotesN} private note${privNotesN === 1 ? "" : "s"}, ${quoteN} custom quote office${quoteN === 1 ? "" : "s"}, ${markerNoteN} marker note${markerNoteN === 1 ? "" : "s"}`
+        : "",
+    ].filter(Boolean);
     const msg =
       mode === "fullBackup"
-        ? `Downloaded full backup (${bundle.planId}.ptplan.json${actualShareSafe ? "" : ", includes private items"}).`
-        : `Prepared Share-Safe copy (${bundle.planId}.ptplan.json).`;
+        ? `Saved full backup (${bundle.planId}.ptplan.json${actualShareSafe ? "" : ", includes private items"}; ${detailBits.join(", ")}).`
+        : `Prepared Share-Safe copy (${bundle.planId}.ptplan.json; ${detailBits.join(", ")}).`;
     ctx.shareError = undefined;
     if (target === "bar") {
       ctx.notesBarFeedback = msg;
@@ -2717,11 +2897,114 @@ function act(el: HTMLElement, ev: Event) {
       const nextLayout = v === "full" || v === "off" ? v : "sidebar";
       if (nextLayout === "off") ensureTipsSession(ctx).settingsOffTriggered = true;
       s.open.settingsLayout = nextLayout;
+      if (nextLayout === "full") s.open.mobileView = "settings";
+      else if (nextLayout === "off") s.open.mobileView = "results";
       render();
       syncViewportMeasurements();
       if (typeof requestAnimationFrame === "function") {
         requestAnimationFrame(() => syncViewportMeasurements());
       }
+      return;
+    }
+    case "mobile-view": {
+      const nextMobile = v === "settings" ? "settings" : "results";
+      s.open.mobileView = nextMobile;
+      if (nextMobile === "results" && s.open.settingsLayout === "full") {
+        s.open.settingsLayout = "sidebar";
+      } else if (nextMobile === "settings" && s.open.settingsLayout === "off") {
+        s.open.settingsLayout = "sidebar";
+      }
+      render();
+      syncViewportMeasurements();
+      return;
+    }
+    case "jump-results": {
+      if (typeof sidebarEl !== "undefined" && sidebarEl && typeof document !== "undefined") {
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (activeEl && sidebarEl.contains(activeEl) && typeof buildSidebarSelector === "function") {
+          const sel = buildSidebarSelector(activeEl);
+          if (sel) lastEditedSettingSelector = sel;
+        }
+      }
+      if (s.open.settingsLayout === "full") s.open.settingsLayout = "sidebar";
+      s.open.mobileView = "results";
+      render();
+      if (typeof document !== "undefined") {
+        const heading = document.getElementById("pf-results-heading") ?? document.getElementById("pf-main");
+        if (heading) {
+          const reduced =
+            typeof window !== "undefined" &&
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          if (typeof window !== "undefined" && typeof heading.getBoundingClientRect === "function") {
+            const mBar = document.getElementById("pf-mobile-bar");
+            const sBar = document.getElementById("pf-sticky-bar");
+            const stickyH =
+              (mBar && !mBar.hidden ? mBar.getBoundingClientRect().height : 0) +
+              (sBar && !sBar.hidden ? sBar.getBoundingClientRect().height : 0);
+            const targetTop = Math.max(0, window.scrollY + heading.getBoundingClientRect().top - stickyH - 12);
+            window.scrollTo({ top: targetTop, behavior: reduced ? "auto" : "smooth" });
+          } else {
+            heading.scrollIntoView?.();
+          }
+          heading.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
+    case "jump-settings": {
+      s.open.mobileView = "settings";
+      if (s.open.settingsLayout === "off") s.open.settingsLayout = "sidebar";
+      render();
+      if (typeof sidebarEl !== "undefined" && sidebarEl) {
+        const targetSel = typeof lastEditedSettingSelector !== "undefined" ? lastEditedSettingSelector : "";
+        const target =
+          (targetSel ? sidebarEl.querySelector<HTMLElement>(targetSel) : null) ??
+          sidebarEl.querySelector<HTMLElement>("input, select, button, summary");
+        if (target) {
+          target.scrollIntoView?.({ block: "center" });
+          target.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
+    case "resolve-missing-fx": {
+      s.open.mobileView = "settings";
+      if (s.open.settingsLayout === "off") s.open.settingsLayout = "sidebar";
+      s.open.fx = true;
+      render();
+      if (typeof sidebarEl !== "undefined" && sidebarEl) {
+        const firstMissing =
+          sidebarEl.querySelector<HTMLInputElement>('[data-act="manual-rate"].edited, [data-act="manual-rate"]') ??
+          sidebarEl.querySelector<HTMLElement>('[data-act="fx-lookup"]');
+        firstMissing?.scrollIntoView?.({ block: "center" });
+        firstMissing?.focus({ preventScroll: true });
+      }
+      void lookUpFX(true);
+      return;
+    }
+    case "rename-plan": {
+      if (typeof renamingPlanActive !== "undefined") renamingPlanActive = true;
+      render({ skipSave: true });
+      if (typeof document !== "undefined") {
+        const inp = document.getElementById("pf-plan-title-input") as HTMLInputElement | null;
+        inp?.focus();
+        inp?.select();
+      }
+      return;
+    }
+    case "rename-plan-save": {
+      const inp = typeof document !== "undefined" ? (document.getElementById("pf-plan-title-input") as HTMLInputElement | null) : null;
+      const nextTitle = inp?.value.trim() ?? "";
+      if (typeof renamingPlanActive !== "undefined") renamingPlanActive = false;
+      update((st) => {
+        st.title = nextTitle || undefined;
+      }, { compute: false });
+      return;
+    }
+    case "rename-plan-cancel": {
+      if (typeof renamingPlanActive !== "undefined") renamingPlanActive = false;
+      render({ skipSave: true });
       return;
     }
     case "sidebar-density": {
@@ -4398,9 +4681,157 @@ function act(el: HTMLElement, ev: Event) {
       renderSummaryModal();
       return;
     }
+    case "sum-export-sharesafe": {
+      summaryFeedback = exportPlanBundleAction("summary", { includePrivate: false });
+      renderSummaryModal();
+      return;
+    }
     case "sum-export-backup": {
       summaryFeedback = exportPlanBundleAction("summary", { includePrivate: true });
       renderSummaryModal();
+      return;
+    }
+    case "tl-a11y-date": {
+      const dayVal = input.value.trim();
+      if (!k || !isPlausibleDate(dayVal)) return;
+      if (!ctx.whatIf) ctx.whatIf = createWhatIfState(ctx.s, ctx.asOf);
+      const dateKey = k as ProjectDateKey;
+      ctx.whatIf.session.beginScrub(dateKey);
+      const active = activeOffices(ctx.s);
+      const route = pctActive(ctx.s) ? "pctNationalPhase" : "direct";
+      const delta = ctx.whatIf.session.previewDrag(dateKey, dayVal, {
+        offices: active,
+        filingRoute: route,
+        officeRoutes: ctx.s.officeRoutes,
+        officeFilingDates: ctx.s.officeFiling,
+        officePriorityDates: ctx.s.officePriority,
+        data: engine,
+      });
+      ctx.whatIf.session.endScrub();
+      ctx.whatIf.undoOrder.push("session");
+      ctx.whatIf.redoOrder = [];
+      ctx.whatIf.cliffs = delta.cliffCrossings;
+      ctx.whatIf.anomalies = delta.anomalies;
+      if (delta.detachment) ctx.whatIf.lastDetachment = delta.detachment;
+      computeWhatIfDiffNow();
+      return render();
+    }
+    case "tl-a11y-marker-date": {
+      const dayVal = input.value.trim();
+      if (!v || !isPlausibleDate(dayVal)) return;
+      if (!ctx.whatIf) ctx.whatIf = createWhatIfState(ctx.s, ctx.asOf);
+      ctx.whatIf.markerUndoStack.push({ ...ctx.whatIf.markerDrafts });
+      ctx.whatIf.markerRedoStack = [];
+      ctx.whatIf.undoOrder.push("marker");
+      ctx.whatIf.redoOrder = [];
+      ctx.whatIf.markerDrafts[v] = dayVal;
+      computeWhatIfDiffNow();
+      return render();
+    }
+    case "tl-a11y-step": {
+      const dir = Number(v) >= 0 ? 1 : -1;
+      const snap = ctx.whatIf?.session.snap ?? "day";
+      const stepDate = (curDay: string): string | undefined =>
+        snap === "month"
+          ? addMonths(curDay, dir)
+          : snap === "week"
+            ? addDaysEngine(curDay, dir * 7)
+            : addDaysEngine(curDay, dir);
+      const markerId = el.dataset.markerId;
+      if (markerId) {
+        if (!ctx.whatIf) ctx.whatIf = createWhatIfState(ctx.s, ctx.asOf);
+        const curDay = ctx.whatIf.markerDrafts[markerId] ?? ctx.s.notes.find((n) => n.id === markerId)?.start;
+        if (!curDay) return;
+        const nextDay = stepDate(curDay);
+        if (!nextDay || !isPlausibleDate(nextDay)) return;
+        ctx.whatIf.markerUndoStack.push({ ...ctx.whatIf.markerDrafts });
+        ctx.whatIf.markerRedoStack = [];
+        ctx.whatIf.undoOrder.push("marker");
+        ctx.whatIf.redoOrder = [];
+        ctx.whatIf.markerDrafts[markerId] = nextDay;
+        computeWhatIfDiffNow();
+        return render();
+      }
+      if (!k) return;
+      if (!ctx.whatIf) ctx.whatIf = createWhatIfState(ctx.s, ctx.asOf);
+      const dateKey = k as ProjectDateKey;
+      const curDay = ctx.whatIf.session.resolveCurrentDates()[dateKey];
+      if (!curDay) return;
+      const nextDay = stepDate(curDay);
+      if (!nextDay || !isPlausibleDate(nextDay)) return;
+      ctx.whatIf.session.beginScrub(dateKey);
+      const active = activeOffices(ctx.s);
+      const route = pctActive(ctx.s) ? "pctNationalPhase" : "direct";
+      const delta = ctx.whatIf.session.previewDrag(dateKey, nextDay, {
+        offices: active,
+        filingRoute: route,
+        officeRoutes: ctx.s.officeRoutes,
+        officeFilingDates: ctx.s.officeFiling,
+        officePriorityDates: ctx.s.officePriority,
+        data: engine,
+      });
+      ctx.whatIf.session.endScrub();
+      ctx.whatIf.undoOrder.push("session");
+      ctx.whatIf.redoOrder = [];
+      ctx.whatIf.cliffs = delta.cliffCrossings;
+      ctx.whatIf.anomalies = delta.anomalies;
+      if (delta.detachment) ctx.whatIf.lastDetachment = delta.detachment;
+      computeWhatIfDiffNow();
+      return render();
+    }
+    case "tl-a11y-reset": {
+      if (!ctx.whatIf) return;
+      const escapeAttr = (raw: string) =>
+        typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(raw) : raw.replace(/["\\]/g, "\\$&");
+      const markerId = el.dataset.markerId;
+      if (markerId) {
+        if (ctx.whatIf.markerDrafts[markerId] !== undefined) {
+          ctx.whatIf.markerUndoStack.push({ ...ctx.whatIf.markerDrafts });
+          delete ctx.whatIf.markerDrafts[markerId];
+          if (!ctx.whatIf.session.isWhatIfActive && Object.keys(ctx.whatIf.markerDrafts).length === 0) {
+            ctx.whatIf = undefined;
+          } else {
+            computeWhatIfDiffNow();
+          }
+          const sel = `[data-act="tl-a11y-marker-date"][data-v="${escapeAttr(markerId)}"]`;
+          if (typeof mainEl !== "undefined" && mainEl && typeof pendingFocusTarget !== "undefined") {
+            pendingFocusTarget = mainEl.querySelector<HTMLElement>(sel);
+          }
+          render();
+          if (typeof mainEl !== "undefined" && mainEl) {
+            mainEl.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
+          }
+          return;
+        }
+        return;
+      }
+      if (!k) return;
+      const dateKey = k as ProjectDateKey;
+      const baseDay = ctx.whatIf.session.resolveBaselineDates()[dateKey];
+      if (!baseDay) return;
+      ctx.whatIf.session.beginScrub(dateKey);
+      ctx.whatIf.session.previewDrag(dateKey, baseDay, {
+        offices: activeOffices(ctx.s),
+        filingRoute: pctActive(ctx.s) ? "pctNationalPhase" : "direct",
+        officeRoutes: ctx.s.officeRoutes,
+        officeFilingDates: ctx.s.officeFiling,
+        officePriorityDates: ctx.s.officePriority,
+        data: engine,
+      });
+      ctx.whatIf.session.endScrub();
+      if (!ctx.whatIf.session.isWhatIfActive && Object.keys(ctx.whatIf.markerDrafts).length === 0) {
+        ctx.whatIf = undefined;
+      } else {
+        computeWhatIfDiffNow();
+      }
+      const sel = `[data-act="tl-a11y-date"][data-k="${escapeAttr(dateKey)}"]`;
+      if (typeof mainEl !== "undefined" && mainEl && typeof pendingFocusTarget !== "undefined") {
+        pendingFocusTarget = mainEl.querySelector<HTMLElement>(sel);
+      }
+      render();
+      if (typeof mainEl !== "undefined" && mainEl) {
+        mainEl.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
+      }
       return;
     }
     case "whatif-snap": {
@@ -4659,6 +5090,13 @@ function act(el: HTMLElement, ev: Event) {
     case "ann-undo-dismiss":
       annDlg.lastDeleted = undefined;
       return renderAnnotationsModal();
+    case "ann-export-sharesafe":
+      annDlg.feedback = exportPlanBundleAction("modal", { includePrivate: false });
+      annDlg.error = "";
+      return renderAnnotationsModal();
+    case "ann-export-sharesafe-bar":
+      exportPlanBundleAction("bar", { includePrivate: false });
+      return;
     case "ann-export-plan":
       annDlg.feedback = exportPlanBundleAction("modal");
       annDlg.error = "";
@@ -4740,6 +5178,7 @@ function act(el: HTMLElement, ev: Event) {
       }
       ctx.whatIf = undefined;
       ctx.s = applyPlanBundleToState(pending.bundle, ctx.s);
+      ctx.s.open.importedPlan = true;
       clearTransientPlanBanners(true);
       ctx.compare = { rows: [], stale: false, saved: ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [] };
       syncISAForRO(ctx.s);
@@ -4778,6 +5217,7 @@ function act(el: HTMLElement, ev: Event) {
       }
       ctx.whatIf = undefined;
       ctx.s = applyPlanBundleToState(pending.bundle, ctx.s);
+      ctx.s.open.importedPlan = true;
       clearTransientPlanBanners(true);
       ctx.compare = { rows: [], stale: false, saved: ctx.s.savedComparisons ? [...ctx.s.savedComparisons] : [] };
       syncISAForRO(ctx.s);
@@ -4851,11 +5291,39 @@ root.addEventListener("focusout", (ev) => {
   }
 });
 
+function buildSidebarSelector(el: HTMLElement): string {
+  if (el.id) return `#${CSS.escape(el.id)}`;
+  if (el.dataset.act) {
+    return (
+      `[data-act="${CSS.escape(el.dataset.act)}"]` +
+      (el.dataset.k !== undefined ? `[data-k="${CSS.escape(el.dataset.k)}"]` : "") +
+      (el.dataset.v !== undefined ? `[data-v="${CSS.escape(el.dataset.v)}"]` : "")
+    );
+  }
+  if (el.dataset.section) return `[data-section="${CSS.escape(el.dataset.section)}"] > summary`;
+  const det = el.closest<HTMLElement>("[data-section]");
+  if (det?.dataset.section && el.tagName === "SUMMARY") {
+    return `[data-section="${CSS.escape(det.dataset.section)}"] > summary`;
+  }
+  return "";
+}
+
+sidebarEl.addEventListener("focusin", (ev) => {
+  const t = ev.target as HTMLElement | null;
+  if (!t) return;
+  const sel = buildSidebarSelector(t);
+  if (sel) lastEditedSettingSelector = sel;
+});
+
 const clickPopoverSections = new WeakMap<Event, string>();
 
 root.addEventListener("click", (ev) => {
   const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-act]");
   if (!el || el.tagName === "INPUT" || el.tagName === "SELECT") return;
+  if (sidebarEl.contains(el)) {
+    const sel = buildSidebarSelector(el);
+    if (sel) lastEditedSettingSelector = sel;
+  }
   const popSection = el.closest<HTMLDetailsElement>("details.pf-pop[data-section]")?.dataset.section;
   if (popSection) clickPopoverSections.set(ev, popSection);
   pendingPointerDownInRoot = false;
@@ -4863,9 +5331,30 @@ root.addEventListener("click", (ev) => {
   ev.preventDefault();
   act(el, ev);
 });
+root.addEventListener("keydown", (ev) => {
+  const t = ev.target as HTMLElement | null;
+  if (t?.id === "pf-plan-title-input") {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      renamingPlanActive = false;
+      const val = (t as HTMLInputElement).value.trim();
+      update((st) => {
+        st.title = val || undefined;
+      }, { compute: false });
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      renamingPlanActive = false;
+      render({ skipSave: true });
+    }
+  }
+});
 root.addEventListener("change", (ev) => {
   const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-act]");
   if (!el || (el.tagName !== "INPUT" && el.tagName !== "SELECT")) return;
+  if (sidebarEl.contains(el)) {
+    const sel = buildSidebarSelector(el);
+    if (sel) lastEditedSettingSelector = sel;
+  }
   if (
     el instanceof HTMLInputElement &&
     el.type === "date" &&

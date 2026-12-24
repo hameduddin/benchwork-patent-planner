@@ -43,10 +43,10 @@ const EP_MODES: readonly EPMode[] = ["undecided", "up", "up_plus_validation", "c
 let helpState: Record<string, unknown> = {};
 
 /** Cached official examination fee line IDs & formatted totals per office for Deadlines-tab parity. */
-let examFeeHints: Record<string, { lineIds: string[]; amountLabel?: string }> = {};
+let examFeeHints: Record<string, { lineIds: string[]; amountLabel?: string; profAmountLabel?: string }> = {};
 
 export function setSidebarExamFeeHints(
-  hints: Record<string, { lineIds: string[]; amountLabel?: string }>,
+  hints: Record<string, { lineIds: string[]; amountLabel?: string; profAmountLabel?: string }>,
 ): void {
   examFeeHints = hints;
 }
@@ -512,33 +512,41 @@ function dates(ctx: Ctx, forceOpen = false): string {
               l.kind === "official" &&
               l.stage === "examination",
           );
+          const planNonOfficialExamLines = (ctx.plan?.lines ?? []).filter(
+            (l) =>
+              l.included &&
+              l.office.toUpperCase() === o.toUpperCase() &&
+              l.kind !== "official" &&
+              l.stage === "examination",
+          );
           const hint = examFeeHints[o.toUpperCase()];
           const examLineIds =
             planOfficialExamLines.length > 0
               ? planOfficialExamLines.map((l) => l.id)
               : (hint?.lineIds ?? []);
+          const fmtLineGroup = (list: typeof planOfficialExamLines) => {
+            const byCur = new Map<string, { minor: number; mupm: number }>();
+            for (const l of list) {
+              const prev = byCur.get(l.currency);
+              if (prev) prev.minor += l.amountMinor;
+              else byCur.set(l.currency, { minor: l.amountMinor, mupm: l.minorUnitsPerMajor });
+            }
+            return [...byCur.entries()]
+              .map(([c, info]) => formatMinor(info.minor, c, info.mupm))
+              .join(" + ");
+          };
           const examAmountLabel =
-            planOfficialExamLines.length > 0
-              ? (() => {
-                  const byCur = new Map<string, { minor: number; mupm: number }>();
-                  for (const l of planOfficialExamLines) {
-                    const prev = byCur.get(l.currency);
-                    if (prev) prev.minor += l.amountMinor;
-                    else byCur.set(l.currency, { minor: l.amountMinor, mupm: l.minorUnitsPerMajor });
-                  }
-                  return [...byCur.entries()]
-                    .map(([c, info]) => formatMinor(info.minor, c, info.mupm))
-                    .join(" + ");
-                })()
-              : hint?.amountLabel;
+            planOfficialExamLines.length > 0 ? fmtLineGroup(planOfficialExamLines) : hint?.amountLabel;
+          const profAmountLabel =
+            planNonOfficialExamLines.length > 0 ? fmtLineGroup(planNonOfficialExamLines) : hint?.profAmountLabel;
           const paidSet = new Set(s.paidLines ?? []);
           const allExamPaid = examLineIds.length > 0 && examLineIds.every((id) => paidSet.has(id));
           const atFilingBtn = hasFilingDate
             ? `<button type="button" class="pf-linkbtn" data-act="exam-at-filing" data-v="${esc(o)}" title="Set actual examination request date to filing date (${esc(officeFil!)}), clear the timing notice, and mark only the official examination fee as paid">Requested at filing</button>`
             : `<button type="button" class="pf-linkbtn" data-act="exam-at-filing" data-v="${esc(o)}" disabled title="Enter a filing date first to record exam requested at filing">Requested at filing (enter filing date)</button>`;
           const examPaidRow =
-            examActual && examLineIds.length > 0
-              ? `<div class="pf-row">${checkbox("office-exam-paid", allExamPaid, `Official exam fee paid${examAmountLabel ? ` (${esc(examAmountLabel)})` : ""}`, `data-v="${esc(o)}" title="Marks only the official examination fee as paid, leaving estimated attorney and translation fees unpaid"`)}</div>`
+            examLineIds.length > 0
+              ? `<div class="pf-row pf-wrap">${checkbox("office-exam-paid", allExamPaid, `Mark official exam fee paid${examAmountLabel ? ` (${esc(examAmountLabel)})` : ""}`, `data-v="${esc(o)}" title="Marks only the official examination fee as paid, leaving estimated attorney and translation fees unpaid"`)}${profAmountLabel ? `<span class="pf-muted pf-small" data-testid="exam-prof-separate">Est. professional (${esc(profAmountLabel)}) tracked separately</span>` : ""}</div>`
               : "";
           const examRow = examReqSet.has(o.toUpperCase())
             ? `<div class="pf-row pf-wrap">${checkbox("office-exam-on", !!examActual, "Actual Exam Requested", `data-v="${esc(o)}" title="Records when examination was actually requested for this office. Replaces the outer statutory cutoff on the timeline, clears the examination-request timing notice, and marks only the official examination fee as paid."`)}${examActual ? `<input type="date" class="pf-input" min="1900-01-01" max="2199-12-31" data-act="office-exam-date" aria-label="Actual examination request date for ${esc(o)}" data-v="${esc(o)}" value="${esc(examActual)}"/>` : atFilingBtn}</div>${examPaidRow}`

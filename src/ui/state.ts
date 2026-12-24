@@ -192,6 +192,7 @@ export interface State {
   open: Record<string, boolean | string>;
   /** Phase C3 portable plan identifier, optional DateSpecs, and role-neutral review annotations. */
   planId?: string;
+  title?: string;
   dateSpecs?: Partial<Record<ProjectDateKey, DateSpec>>;
   annotations?: PlanAnnotation[];
   deletedIds?: AnnotationDeletionRef[];
@@ -691,6 +692,9 @@ export function migrateSavedState(
     savedComparisons,
     rules: safeRules,
     planId: typeof saved.planId === "string" && saved.planId.trim().length > 0 ? saved.planId : base.planId,
+    ...(typeof saved.title === "string" && saved.title.trim().length > 0
+      ? { title: truncateUtf8Bytes(saved.title.trim(), 160) }
+      : {}),
     annotations,
     deletedIds,
   };
@@ -717,6 +721,7 @@ export interface LoadStateResult {
 
 /** Returns true when `s` differs meaningfully from default inputs/rules/annotations without triggering midnight rollover false positives. */
 export function isMeaningfullyCustomized(s: State, base: State = defaultState()): boolean {
+  if (s.title && s.title.trim().length > 0 && !s.open?.activeExample) return true;
   if ((s.annotations?.length ?? 0) > 0 || s.notes.length > 0 || (s.savedComparisons?.length ?? 0) > 0) return true;
   if (countEdits(s.rules) > 0) return true;
   if (Object.keys(s.manualRates).length > 0) return true;
@@ -872,7 +877,7 @@ export function stateToPlanBundle(
     schemaVersion: 1,
     kind: "ptplan",
     planId: s.planId && s.planId.trim().length > 0 ? s.planId : generatePlanId(),
-    title: `Patent Plan (${activeOffices(s).join(", ") || "Draft"})`,
+    title: s.title?.trim() || `Patent Plan (${activeOffices(s).join(", ") || "Draft"})`,
     exportedAt: `${asOf}T00:00:00Z`,
     verified: 0,
     shareSafe: isShareSafe,
@@ -990,6 +995,9 @@ export function applyPlanBundleToState(bundle: PlanBundleEnvelope, current: Stat
   next.mode = current.mode;
   next.dlView = current.dlView;
   next.planId = bundle.planId;
+  if (bundle.title && bundle.title.trim().length > 0) {
+    next.title = truncateUtf8Bytes(bundle.title.trim(), 160);
+  }
   const roOffice = inp.offices.find((o) => o.startsWith("WO."));
   const national = inp.offices.filter((o) => !o.startsWith("WO."));
   const muted = (bundle.mutedOffices ?? []).filter((o) => !o.startsWith("WO."));

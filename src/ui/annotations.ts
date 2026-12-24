@@ -223,7 +223,7 @@ export function renderAnnotationsBar(
             </label>
           </span>
           <span class="pf-row pf-wrap">
-            <button type="button" class="pf-btn" data-act="ann-export-plan-bar" title="Download .ptplan.json">${shareSafe ? "Prepare Share-Safe copy" : "Save plan"}</button>
+            <button type="button" class="pf-btn" data-act="ann-export-sharesafe-bar" title="Download Share-Safe .ptplan.json (private notes and custom quotes removed)">Prepare Share-Safe copy</button>
             <button type="button" class="pf-btn" data-act="ann-export-backup-bar" title="Download complete .ptplan.json backup including private notes and custom quotes">Save full backup</button>
             <button type="button" class="pf-btn" data-act="ann-export-notes-bar" title="Download .ptnotes.json">Save notes</button>
             <button type="button" class="pf-btn" data-act="ann-export-packet-bar">Review Packet (.html)</button>
@@ -446,7 +446,7 @@ export function renderAnnotationsDialog(s: State, dlg: AnnotationsDialogState, t
         </label>
         <span class="pf-row pf-wrap">
           <button type="button" class="pf-btn on" data-act="ann-share-url">Copy share link</button>
-          <button type="button" class="pf-btn" data-act="ann-export-plan" title="Download .ptplan.json">${dlg.shareSafeExport ? "Prepare Share-Safe copy" : "Save plan"}</button>
+          <button type="button" class="pf-btn" data-act="ann-export-sharesafe" title="Download Share-Safe .ptplan.json (private notes and custom quotes removed)">Prepare Share-Safe copy</button>
           <button type="button" class="pf-btn" data-act="ann-export-backup" title="Download complete .ptplan.json backup including private notes and custom quotes">Save full backup</button>
           <button type="button" class="pf-btn" data-act="ann-export-notes" title="Download .ptnotes.json">Save notes</button>
           <button type="button" class="pf-btn" data-act="ann-export-packet">Review Packet (.html)</button>

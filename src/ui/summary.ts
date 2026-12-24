@@ -249,6 +249,10 @@ export function renderSpendGateStrip(
 }
 
 export interface SummaryBuildContext {
+  planId?: string;
+  planTitle?: string;
+  activeOffices?: string[];
+  excludedCounts?: { privateNotes: number; quoteOverrides: number; markerNotes: number };
   plan?: FeePlannerReport;
   deadlines?: ProjectDeadlinesReport;
   /** Filtered deadline milestones matching active UI Types / Offices / Phases / Years filters. */
@@ -420,6 +424,17 @@ export function renderSummaryDialog(
   const pastDueCount = (activeICSReport?.milestones ?? []).filter((m) => m.isPastDue).length;
   const exportCount = (activeICSReport?.milestones ?? []).filter((m) => dlg.includePastDueICS || !m.isPastDue).length;
 
+  const planIdText = input.planId?.trim() || "Scratch plan";
+  const planTitleText = input.planTitle?.trim() || "Untitled patent plan";
+  const officeText = input.activeOffices?.length ? input.activeOffices.join(", ") : "None";
+  const ex = input.excludedCounts ?? { privateNotes: 0, quoteOverrides: 0, markerNotes: 0 };
+  const totalExcluded = ex.privateNotes + ex.quoteOverrides + ex.markerNotes;
+  const scopePolicyText = dlg.shareSafe
+    ? totalExcluded > 0
+      ? `Share-Safe copy (excludes ${ex.privateNotes} private note${ex.privateNotes === 1 ? "" : "s"}, ${ex.quoteOverrides} custom quote office${ex.quoteOverrides === 1 ? "" : "s"}, ${ex.markerNotes} marker note${ex.markerNotes === 1 ? "" : "s"})`
+      : "Share-Safe copy (no private notes or custom quotes present)"
+    : "Full backup (includes all private notes, custom quotes, and marker notes)";
+
   return `<div class="pf-form pf-summary-modal">
     <div class="pf-row pf-between">
       <h3 class="pf-h2" id="pf-dialog-title">Summary &amp; email</h3>
@@ -461,13 +476,16 @@ export function renderSummaryDialog(
     <p class="pf-muted pf-small" data-testid="ics-uid-note">Calendar event UIDs are scoped to this plan. Re-importing an updated .ics for the same plan updates dates in place; if replacing an older export or switching to a copy, remove earlier calendar events or use a fresh calendar.</p>
     <div class="pf-summary-exports" role="group" aria-label="Export plan formats">
       <div class="pf-summary-exports-head">Share &amp; Export Files &middot; <span class="pf-pill">${dlg.shareSafe ? "Prepare Share-Safe copy" : "Save full backup"}</span></div>
+      <div class="pf-callout info pf-small" data-testid="export-scope-summary">
+        <strong>${escUi(planTitleText)}</strong> (<code>${esc(planIdText)}</code>) &middot; <strong>Offices:</strong> ${esc(officeText)} &middot; <strong>Exported dates:</strong> ${exportCount} &middot; <strong>Policy:</strong> ${esc(scopePolicyText)}
+      </div>
       <div class="pf-row pf-wrap">
         <button type="button" class="pf-btn" data-act="sum-copy-link">Copy share link (#plan=)</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="csv">CSV</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="md">Markdown</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="packet">Review Packet (.html)</button>
-        <button type="button" class="pf-btn" data-act="sum-export" data-v="ptplan">${dlg.shareSafe ? "Prepare Share-Safe copy (.ptplan.json)" : "Save plan (.ptplan.json)"}</button>
-        <button type="button" class="pf-btn" data-act="sum-export-backup" title="Download a complete backup including private notes and custom quotes">Save full backup</button>
+        <button type="button" class="pf-btn" data-act="sum-export-sharesafe" title="Export a Share-Safe .ptplan.json copy with private notes and custom quotes removed">Prepare Share-Safe copy (.ptplan.json)</button>
+        <button type="button" class="pf-btn" data-act="sum-export-backup" title="Download a complete backup including private notes and custom quotes">Save full backup (.ptplan.json)</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="ptnotes">Save notes (.ptnotes.json)</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="json">JSON</button>
         <button type="button" class="pf-btn" data-act="sum-export" data-v="print">Print / PDF</button>

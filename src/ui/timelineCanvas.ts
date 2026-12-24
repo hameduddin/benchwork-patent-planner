@@ -370,6 +370,92 @@ export function renderWhatIfBanner(whatIf: TimelineWhatIfState | undefined): str
   </section>`;
 }
 
+const MIN_EPOCH_DAY = epochDays(1900, 1, 1);
+const MAX_EPOCH_DAY = epochDays(2199, 12, 31);
+
+function sliderEpochBoundsAttr(iso: string): string {
+  const p = parseDate(iso);
+  const val = p ? Math.max(MIN_EPOCH_DAY, Math.min(MAX_EPOCH_DAY, epochDays(p[0], p[1], p[2]))) : MIN_EPOCH_DAY;
+  return `aria-valuemin="${MIN_EPOCH_DAY}" aria-valuemax="${MAX_EPOCH_DAY}" aria-valuenow="${val}" aria-valuetext="${esc(iso)}"`;
+}
+
+export function buildTimelineA11yControlsHtml(
+  ctx: Ctx,
+  whatIf?: TimelineWhatIfState,
+): string {
+  const { s } = ctx;
+  const baseSpecs = buildDateSpecsFromState(s, ctx.asOf);
+  const curSpecs = whatIf?.session.currentSpecs ?? baseSpecs;
+  const baseDates = whatIf?.session.resolveBaselineDates();
+  const candDates = whatIf?.session.resolveCurrentDates();
+  const snapMode: TimelineDragSnap = whatIf?.session.snap ?? "day";
+  const stepLabel = snapMode === "month" ? "1m" : snapMode === "week" ? "7d" : "1d";
+  const keysOrder: ProjectDateKey[] = ["priority", "filing", "pctFiling", "grant", "disclosure"];
+  const dateRows = keysOrder
+    .map((key) => {
+      const spec = curSpecs[key];
+      if (!spec?.enabled) return "";
+      const activeDay = candDates?.[key] ?? spec.fixedDay ?? "";
+      if (!activeDay || !isDate(activeDay)) return "";
+      const baseDay = baseDates?.[key] ?? baseSpecs[key]?.fixedDay ?? activeDay;
+      const diffD = baseDay !== activeDay ? daysBetween(baseDay, activeDay) : 0;
+      const deltaBadge =
+        diffD && diffD !== 0
+          ? ` <span class="pf-pill warn">${diffD > 0 ? `+${diffD}d` : `${diffD}d`} What-If</span>`
+          : "";
+      const title = DATE_KEY_TITLES[key] ?? key;
+      const itemId = timelineMilestoneID(key);
+      const specInfo =
+        spec.mode === "Linked" ? `Linked (${dateSpecLinkSummary(spec)})` : "Fixed date";
+      return `<div class="pf-tl-a11y-row" data-testid="timeline-a11y-row-${esc(key)}">
+        <div class="pf-tl-a11y-meta">
+          <strong>${esc(title)}</strong>${deltaBadge}
+          <span class="pf-muted pf-small">${esc(specInfo)}</span>
+        </div>
+        <div class="pf-row pf-wrap pf-tl-a11y-actions">
+          <input type="date" class="pf-input pf-tl-a11y-date" min="1900-01-01" max="2199-12-31" data-act="tl-a11y-date" data-k="${esc(key)}" value="${esc(activeDay)}" aria-label="${esc(title)} timeline date"/>
+          <button type="button" class="pf-btn pf-btn-xs" data-act="tl-a11y-step" data-k="${esc(key)}" data-v="-1" aria-label="Move ${esc(title)} earlier by ${esc(stepLabel)}">-${esc(stepLabel)}</button>
+          <button type="button" class="pf-btn pf-btn-xs" data-act="tl-a11y-step" data-k="${esc(key)}" data-v="1" aria-label="Move ${esc(title)} later by ${esc(stepLabel)}">+${esc(stepLabel)}</button>
+          <button type="button" class="pf-btn pf-btn-xs" data-act="tl-pin" data-v="${esc(itemId)}" aria-label="Inspect ${esc(title)}">Inspect</button>
+          ${diffD && diffD !== 0 ? `<button type="button" class="pf-btn pf-btn-xs" data-act="tl-a11y-reset" data-k="${esc(key)}" aria-label="Revert ${esc(title)} to ${esc(baseDay)}">Revert</button>` : ""}
+        </div>
+      </div>`;
+    })
+    .filter(Boolean);
+
+  const markerRows = s.notes
+    .map((m) => {
+      const activeDay = whatIf?.markerDrafts[m.id] ?? m.start;
+      const diffD = activeDay !== m.start ? daysBetween(m.start, activeDay) : 0;
+      const deltaBadge =
+        diffD && diffD !== 0
+          ? ` <span class="pf-pill warn">${diffD > 0 ? `+${diffD}d` : `${diffD}d`} What-If</span>`
+          : "";
+      return `<div class="pf-tl-a11y-row" data-testid="timeline-a11y-marker-${esc(m.id)}">
+        <div class="pf-tl-a11y-meta">
+          <strong>${esc(m.title)}</strong>${deltaBadge}
+          <span class="pf-muted pf-small">Custom marker</span>
+        </div>
+        <div class="pf-row pf-wrap pf-tl-a11y-actions">
+          <input type="date" class="pf-input pf-tl-a11y-date" min="1900-01-01" max="2199-12-31" data-act="tl-a11y-marker-date" data-v="${esc(m.id)}" value="${esc(activeDay)}" aria-label="${esc(m.title)} marker date"/>
+          <button type="button" class="pf-btn pf-btn-xs" data-act="tl-a11y-step" data-marker-id="${esc(m.id)}" data-v="-1" aria-label="Move ${esc(m.title)} earlier by ${esc(stepLabel)}">-${esc(stepLabel)}</button>
+          <button type="button" class="pf-btn pf-btn-xs" data-act="tl-a11y-step" data-marker-id="${esc(m.id)}" data-v="1" aria-label="Move ${esc(m.title)} later by ${esc(stepLabel)}">+${esc(stepLabel)}</button>
+          <button type="button" class="pf-btn pf-btn-xs" data-act="tl-pin" data-v="${esc(m.id)}" aria-label="Inspect ${esc(m.title)}">Inspect</button>
+          ${diffD && diffD !== 0 ? `<button type="button" class="pf-btn pf-btn-xs" data-act="tl-a11y-reset" data-marker-id="${esc(m.id)}" aria-label="Revert ${esc(m.title)} to ${esc(m.start)}">Revert</button>` : ""}
+        </div>
+      </div>`;
+    });
+
+  const allRows = [...dateRows, ...markerRows];
+  if (allRows.length === 0) return "";
+  return `<details class="pf-nested pf-tl-a11y-details" data-section="tlA11yControls"${s.open.tlA11yControls === false ? "" : " open"}>
+    <summary class="pf-small pf-strong">Keyboard &amp; Screen-Reader Date Controls (${allRows.length})</summary>
+    <div class="pf-tl-a11y-list" data-testid="timeline-a11y-controls" role="region" aria-label="Keyboard timeline date and marker controls">
+      ${allRows.join("")}
+    </div>
+  </details>`;
+}
+
 export interface TimelineRenderParts {
   width: number;
   height: number;
@@ -757,7 +843,7 @@ export function buildTimelineRenderParts(
       const pinned = s.open.tlPinned === item.id;
       const dragAttr = isCustom ? ` data-drag-marker="${esc(item.id)}" data-current-day="${esc(item.milestone.date)}"` : "";
       const a11yAttr = isCustom
-        ? ` tabindex="0" role="slider" aria-label="${escUi(item.milestone.title)} marker (${esc(item.milestone.date)}). Use Left or Right arrow keys to move, Enter to inspect." aria-valuetext="${esc(item.milestone.date)}"`
+        ? ` tabindex="0" role="slider" aria-label="${escUi(item.milestone.title)} marker (${esc(item.milestone.date)}). Use Left or Right arrow keys to move, Enter to inspect." ${sliderEpochBoundsAttr(item.milestone.date)}`
         : ` tabindex="0" role="button" aria-label="${escUi(`${item.milestone.date} · ${officeText(item.milestone.office)} · ${item.milestone.title}`)}"`;
       const origItem = items.find((x) => x.id === item.id);
       const itemAnchor = anchorForDeadlineItem({
@@ -921,7 +1007,7 @@ export function buildTimelineRenderParts(
       : "";
 
     const handleA11y = key
-      ? ` tabindex="0" role="slider" aria-label="${esc(guide.milestone.title)} (${esc(activeDay)}). Use Left or Right arrow keys to adjust date in What-If mode, Shift+Arrow for larger step, Enter to inspect." aria-valuetext="${esc(activeDay)}" data-current-day="${esc(activeDay)}"`
+      ? ` tabindex="0" role="slider" aria-label="${esc(guide.milestone.title)} (${esc(activeDay)}). Use Left or Right arrow keys to adjust date in What-If mode, Shift+Arrow for larger step, Enter to inspect." ${sliderEpochBoundsAttr(activeDay)} data-current-day="${esc(activeDay)}"`
       : ` tabindex="0" role="button" aria-label="${esc(`${guide.milestone.title} (${activeDay})`)}"`;
 
     svgParts.push(
@@ -1010,6 +1096,7 @@ export function renderInteractiveTimeline(
   const months = Number(s.open.tlSpan ?? 0) || 60;
   const snapMode: TimelineDragSnap = whatIf?.session.snap ?? "day";
   const parts = buildTimelineRenderParts(ctx, items, whatIf);
+  const a11yControlsHtml = buildTimelineA11yControlsHtml(ctx, whatIf);
 
   const timelineTip = renderQuickTipIfActive(ctx, "timeline-drag");
   // Render the SVG canvas BEFORE the What-If banner & inspector slots so activating What-If
@@ -1027,13 +1114,14 @@ export function renderInteractiveTimeline(
     </span>
   </div>
   ${timelineTip ? `<div class="pf-qt-slot-timeline" data-tl-tip-slot="1">${timelineTip}</div>` : ""}
-  <div class="pf-tl-canvas-wrap" data-tl-canvas-wrap="1">
-    <svg class="pf-tl-svg" width="${parts.width}" height="${parts.height}" viewBox="0 0 ${parts.width} ${parts.height}" role="img" aria-label="Interactive project timeline">
+  <div class="pf-tl-canvas-wrap" data-tl-canvas-wrap="1" role="region" aria-label="Interactive project timeline">
+    <svg class="pf-tl-svg" width="${parts.width}" height="${parts.height}" viewBox="0 0 ${parts.width} ${parts.height}" role="group" aria-label="Interactive project timeline milestones">
       ${parts.svgInner}
     </svg>
   </div>
   <div class="pf-tl-whatif-slot" data-tl-whatif-slot="1">${parts.bannerHtml}</div>
-  <div class="pf-tl-inspector-slot" data-tl-inspector-slot="1">${parts.inspectorHtml}</div>`;
+  <div class="pf-tl-inspector-slot" data-tl-inspector-slot="1">${parts.inspectorHtml}</div>
+  <div class="pf-tl-a11y-slot" data-tl-a11y-slot="1">${a11yControlsHtml}</div>`;
 
   return { html, layout: parts.layout };
 }

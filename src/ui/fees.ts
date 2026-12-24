@@ -20,6 +20,7 @@ import {
   epPathGuidanceFor,
   grantDate,
   hasPostGrant,
+  isMeaningfullyCustomized,
   pctActive,
   pctFilingDate,
   priorityDate,
@@ -133,10 +134,10 @@ function renderPartialTotal(plan: NonNullable<Ctx["plan"]>): string {
   if (parts.length > 0) {
     return `<div class="pf-total" data-testid="partial-total">${esc(parts.join(" + "))}</div>
       <div class="pf-warn pf-small">${esc(missing.join(", "))} exchange rate needed for a single ${esc(t)} total.</div>
-      <div class="pf-row"><button type="button" class="pf-btn" data-act="fx-lookup">Look Up FX</button><button type="button" class="pf-btn" data-act="focus-fx">Enter Rate…</button></div>`;
+      <div class="pf-row pf-wrap"><button type="button" class="pf-btn on" data-act="resolve-missing-fx" data-testid="resolve-missing-fx-btn">Resolve ${missing.length} missing rate${missing.length === 1 ? "" : "s"}</button><button type="button" class="pf-btn" data-act="fx-lookup">Look Up FX</button><button type="button" class="pf-btn" data-act="focus-fx">Enter Rate…</button></div>`;
   }
   return `<div class="pf-total warn">FX rate needed for ${esc(missing.join(", "))}</div>
-    <div class="pf-row"><button type="button" class="pf-btn" data-act="fx-lookup">Look Up FX</button><button type="button" class="pf-btn" data-act="focus-fx">Enter Rate…</button></div>`;
+    <div class="pf-row pf-wrap"><button type="button" class="pf-btn on" data-act="resolve-missing-fx" data-testid="resolve-missing-fx-btn">Resolve ${missing.length} missing rate${missing.length === 1 ? "" : "s"}</button><button type="button" class="pf-btn" data-act="fx-lookup">Look Up FX</button><button type="button" class="pf-btn" data-act="focus-fx">Enter Rate…</button></div>`;
 }
 
 function renderReactiveGuardrail(ctx: Ctx): string {
@@ -232,6 +233,21 @@ function banner(ctx: Ctx): string {
   const officeCountLabel = pctActive(s)
     ? `${natActiveCount} office${natActiveCount === 1 ? "" : "s"} + RO/${s.ro.slice(3)}`
     : `${natActiveCount} office${natActiveCount === 1 ? "" : "s"}`;
+  const isDefaultAssumptions = !isMeaningfullyCustomized(s) && !s.open.activeExample;
+  const firstDateVal = priorityDate(s) ?? directFilingDate(s) ?? pctFilingDate(s) ?? grantDate(s);
+  const firstDateLabel = priorityDate(s)
+    ? `Priority ${prettyDate(priorityDate(s)!)}`
+    : directFilingDate(s)
+      ? `Filed ${prettyDate(directFilingDate(s)!)}`
+      : pctFilingDate(s)
+        ? `PCT ${prettyDate(pctFilingDate(s)!)}`
+        : firstDateVal
+          ? prettyDate(firstDateVal)
+          : "No dates set";
+  const officesCompact =
+    natActive.length > 4
+      ? `${natActive.slice(0, 4).join(", ")} +${natActive.length - 4}`
+      : natActive.join(", ") || "None";
 
   const currSelect = `<select id="pf-hero-target" class="pf-input pf-select-sm pf-hero-curr" data-act="target" aria-label="Target currency">${TARGET_CURRENCIES.map((c) => `<option value="${esc(c)}"${c === s.target ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
   const noteBadge = renderNoteBadge(s.annotations, "general:plan", "General Plan");
@@ -450,9 +466,14 @@ function banner(ctx: Ctx): string {
     <div class="pf-hero-top">
       <div class="pf-hero-left">
         <div class="pf-hero-kicker">
-          <span>Combined Estimate</span>
+          <h2 id="pf-results-heading" class="pf-hero-title" tabindex="-1">Combined Estimate</h2>
           <span>&middot;</span>
           <span>${esc(officeCountLabel)}</span>
+          ${isDefaultAssumptions ? '<span class="pf-pill warn" data-testid="default-assumptions-pill">Default assumptions</span>' : ""}
+          <button type="button" class="pf-linkbtn pf-back-to-settings" data-act="jump-settings" data-testid="back-to-settings-btn">Back to settings</button>
+        </div>
+        <div class="pf-small pf-muted pf-hero-context" data-testid="hero-decision-context">
+          <span>${esc(routeLabel)}</span> &middot; <span>${esc(firstDateLabel)}</span> &middot; <span>${esc(officesCompact)}</span>
         </div>
         ${heroPills}
         ${totalBlock}
@@ -786,16 +807,46 @@ function lineRow(ctx: Ctx, l: PlanLine): string {
   const paidToggle = !excluded
     ? `<label class="pf-check pf-small pf-paid-toggle" title="Mark as already paid to track sunk costs separately. Updates Remaining total, Budget by Timing, and By Year without removing this item from your plan."><input type="checkbox" data-act="toggle-paid" data-v="${esc(l.id)}"${paid ? " checked" : ""}/> <span>${isPastDated || paid ? "Already paid" : "Paid"}</span></label>`
     : "";
+  const isRecordedEvent = Boolean(
+    (l.stage === "examination" && ctx.s.officeExamRequest?.[l.office]) ||
+      isPastDated,
+  );
+  const statusKindBadge = paid
+    ? '<span class="pf-pill grace-broad">Paid</span>'
+    : ctx.whatIf?.session.isWhatIfActive
+      ? '<span class="pf-pill warn">What-If</span>'
+      : isRecordedEvent
+        ? '<span class="pf-pill">Recorded</span>'
+        : '<span class="pf-pill">Projected</span>';
+  const driverLabel = (() => {
+    if (l.stage === "examination" && ctx.s.officeExamRequest?.[l.office]) {
+      return `Driver: ${l.office} exam request (${prettyDate(ctx.s.officeExamRequest[l.office])})`;
+    }
+    if (l.stage === "grant" || l.stage === "postGrantRemedy" || (l.stage === "maintenance" && l.phase === "postGrant")) {
+      return `Driver: ${grantDate(ctx.s) ? `Grant (${prettyDate(grantDate(ctx.s)!)})` : "Filing / Priority"}`;
+    }
+    if (ctx.s.officeFiling[l.office]) return `Driver: ${l.office} filing (${prettyDate(ctx.s.officeFiling[l.office])})`;
+    return `Driver: ${pctActive(ctx.s) ? "PCT / Priority" : "Filing / Priority"}`;
+  })();
+  const holidayLabel = l.dueDate
+    ? l.nominalDate
+      ? `Holiday adj: rolled from ${prettyDate(l.nominalDate)}`
+      : ctx.s.adjustHolidays
+        ? "Holiday adj: checked"
+        : "Holiday adj: off"
+    : "";
   const metaParts = [esc(STAGE_SHORT[l.stage] ?? l.stage)];
   if (l.yearNumber) metaParts.push(`Y${esc(l.yearNumber)}`);
   if (l.dueDate) metaParts.push(esc(prettyDate(l.dueDate)));
+  metaParts.push(esc(driverLabel));
+  if (holidayLabel) metaParts.push(esc(holidayLabel));
   const labelHtml = hasRuleDetail
     ? `<button type="button" class="pf-line-label-btn" data-act="toggle-open" data-v="formula:${esc(l.id)}" aria-expanded="${formulaOpen}">${escUi(l.label)}</button>`
     : `<span class="pf-line-label">${escUi(l.label)}</span>`;
   return `<div class="pf-line ${excluded ? "excluded" : ""}${paid ? " paid" : ""}${!matchesFilter ? " dimmed" : ""}">
     <input type="checkbox" data-act="line" data-v="${esc(l.id)}" ${excluded ? "" : "checked"} aria-label="Include ${escUi(l.label)}${l.yearNumber ? `, year ${l.yearNumber}` : ""}${l.dueDate ? `, due ${esc(l.dueDate)}` : ""} (${esc(l.office)})"/>
     <div class="pf-line-main">
-      <div class="pf-line-top">${labelHtml}${paid ? '<span class="pf-pill grace-broad">Paid</span>' : ""}${kind}${hasNotes ? noteBtn : ""}<span class="pf-line-hover-acts${formulaOpen ? " always" : ""}">${formulaTrigger}${hasNotes ? "" : noteBtn}${paidToggle}</span></div>
+      <div class="pf-line-top">${labelHtml}${statusKindBadge}${kind}${hasNotes ? noteBtn : ""}<span class="pf-line-hover-acts${formulaOpen ? " always" : ""}">${formulaTrigger}${hasNotes ? "" : noteBtn}${paidToggle}</span></div>
       <div class="pf-line-meta">${metaParts.join(" &middot; ")}</div>
       ${formulaBox}
     </div>

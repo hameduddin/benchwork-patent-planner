@@ -5,6 +5,7 @@ import {
   allowsUnitaryPatent,
   detectDateAnomalies,
   groupTimingNotices,
+  shortEventLabel,
   timelineMilestoneID,
   type DeadlineTimingNotice,
   type ProjectDateKey,
@@ -14,7 +15,7 @@ import { officeLabel, type Ctx } from "./ctx.ts";
 import { addMonths, isDate, prettyDate, relativeLabel } from "./dates.ts";
 import { cleanUiText, esc, escUi, link, seg } from "./html.ts";
 import { formatMinor } from "./money.ts";
-import { DEADLINE_TYPES, activeOffices, directFilingDate, filingDate, grantDate, pctActive, pctFilingDate, priorityDate, type State } from "./state.ts";
+import { DEADLINE_TYPES, activeOffices, directFilingDate, filingDate, grantDate, isMeaningfullyCustomized, pctActive, pctFilingDate, priorityDate, type State } from "./state.ts";
 import type { Milestone } from "./types.ts";
 import {
   anchorForDeadlineItem,
@@ -438,14 +439,74 @@ function renderNextDeadlineCard(ctx: Ctx, items: Item[]): string {
   </section>`;
 }
 
+function describeDeadlineRowMeta(
+  i: Item,
+  ctx: Ctx,
+): { kind: "recorded" | "projected" | "simulation"; kindLabel: string; driver: string; holiday: string } {
+  const { s, cat, whatIf } = ctx;
+  const shiftedByWhatIf =
+    Boolean(whatIf?.diff?.deadlineChanges.some((c) => c.milestoneID === i.id)) ||
+    Boolean(whatIf?.markerDrafts[i.id]) ||
+    (Boolean(whatIf?.session.isWhatIfActive) && i.category === "userDate");
+  const isSimulated = shiftedByWhatIf || Boolean(i.m?.isHypothetical && i.category === "gracePeriod");
+  const isRecorded =
+    !isSimulated &&
+    (i.category === "userDate" ||
+      i.id.startsWith("recorded.") ||
+      Boolean(i.m?.stage === "examination" && s.officeExamRequest?.[i.office]));
+  const kind: "recorded" | "projected" | "simulation" = isSimulated
+    ? "simulation"
+    : isRecorded
+      ? "recorded"
+      : "projected";
+  const kindLabel =
+    kind === "simulation" ? "What-If Simulation" : kind === "recorded" ? "Recorded" : "Projected";
+
+  const driver = (() => {
+    if (i.m?.triggerEventKey) {
+      return `Driven by ${shortEventLabel(i.m.triggerEventKey, cat.eventTypes ?? [])}`;
+    }
+    if (i.category === "userDate" || i.category === "customNote") return "Driven by user input";
+    if (i.category === "gracePeriod") {
+      return `Driven by disclosure (${prettyDate(s.disclosure.value)})`;
+    }
+    if (i.m?.stage === "examination" && s.officeExamRequest?.[i.office]) {
+      return `Driven by ${i.office} exam request (${prettyDate(s.officeExamRequest[i.office])})`;
+    }
+    if (s.officeFiling[i.office]) return `Driven by ${i.office} filing date`;
+    if (
+      i.m?.stage === "grant" ||
+      i.category === "unitaryPatent" ||
+      i.category === "grantValidation" ||
+      (i.m?.stage === "maintenance" && i.m.phase === "postGrant" && grantDate(s))
+    ) {
+      return `Driven by grant date`;
+    }
+    return `Driven by ${pctActive(s) ? "PCT / priority" : "filing / priority"} date`;
+  })();
+
+  const holiday = i.m?.nominalDate
+    ? `Holiday adj: rolled from ${prettyDate(i.m.nominalDate)}`
+    : i.holiday
+      ? `Holiday adj: ${i.holiday}`
+      : s.adjustHolidays
+        ? "Holiday adj: checked (no shift)"
+        : "Holiday adj: off";
+
+  return { kind, kindLabel, driver, holiday };
+}
+
 function renderDeadlineTableRows(ctx: Ctx, list: Item[]): string {
   return list
-    .map(
-      (i) => `<tr class="${i.pastDue ? "past" : ""}"><td class="nowrap pf-dl-date" data-col="date">${esc(prettyDate(i.date))}${i.end && i.end !== i.date ? `<div class="pf-muted pf-small">to ${esc(prettyDate(i.end))}</div>` : ""}<div class="pf-muted pf-small">${esc(relativeLabel(i.date, ctx.asOf))}</div></td>
+    .map((i) => {
+      const meta = describeDeadlineRowMeta(i, ctx);
+      const kindCls =
+        meta.kind === "simulation" ? " warn" : meta.kind === "recorded" ? " grace-broad" : "";
+      return `<tr class="${i.pastDue ? "past" : ""} pf-dl-row-${meta.kind}"><td class="nowrap pf-dl-date" data-col="date">${esc(prettyDate(i.date))}${i.end && i.end !== i.date ? `<div class="pf-muted pf-small">to ${esc(prettyDate(i.end))}</div>` : ""}<div class="pf-muted pf-small">${esc(relativeLabel(i.date, ctx.asOf))}</div></td>
       <td class="pf-dl-office" data-col="office">${esc(officeText(i.office))}</td><td class="pf-dl-cat" data-col="category">${categoryPill(i.category, i.color)}</td>
-      <td class="pf-dl-milestone" data-col="milestone"><div><strong>${escUi(i.title)}</strong>${i.ambiguous ? ` <span class="pf-pill warn" title="${escUi(i.ambiguous)}">Ambiguous / Fact-Dependent</span>` : ""} ${renderNoteBadge(ctx.s.annotations, anchorForDeadlineItem(i), cleanUiText(`${officeText(i.office)} · ${i.title}`), "pf-note-badge-sm")}${i.office === "NOTE" ? ` <button type="button" class="pf-linkbtn" data-act="marker-edit" data-v="${esc(i.id)}">Edit</button> <button type="button" class="pf-linkbtn" data-act="marker-delete" data-v="${esc(i.id)}">Delete</button>` : ""}</div>${i.detail ? `<div class="pf-muted pf-small">${escUi(i.detail)}</div>` : ""}<div class="pf-small">${sourceLine(i)}</div>${i.holiday ? `<div class="pf-hol">${escUi(i.holiday)}</div>` : ""}</td>
-      <td class="r pf-fee pf-dl-fee" data-col="fee">${feeHTML(i.fee)}</td></tr>`
-    )
+      <td class="pf-dl-milestone" data-col="milestone"><div><strong>${escUi(i.title)}</strong> <span class="pf-pill${kindCls}">${esc(meta.kindLabel)}</span>${i.ambiguous ? ` <span class="pf-pill warn" title="${escUi(i.ambiguous)}">Ambiguous / Fact-Dependent</span>` : ""} ${renderNoteBadge(ctx.s.annotations, anchorForDeadlineItem(i), cleanUiText(`${officeText(i.office)} · ${i.title}`), "pf-note-badge-sm")}${i.office === "NOTE" ? ` <button type="button" class="pf-linkbtn" data-act="marker-edit" data-v="${esc(i.id)}">Edit</button> <button type="button" class="pf-linkbtn" data-act="marker-delete" data-v="${esc(i.id)}">Delete</button>` : ""}</div>${i.detail ? `<div class="pf-muted pf-small">${escUi(i.detail)}</div>` : ""}<div class="pf-muted pf-small pf-row-driver" data-testid="row-driver-holiday">${esc(meta.driver)} &middot; ${escUi(meta.holiday)}</div><div class="pf-small">${sourceLine(i)}</div>${i.holiday ? `<div class="pf-hol">${escUi(i.holiday)}</div>` : ""}</td>
+      <td class="r pf-fee pf-dl-fee" data-col="fee">${feeHTML(i.fee)}</td></tr>`;
+    })
     .join("");
 }
 
@@ -455,18 +516,78 @@ function isPastItem(i: Item, asOf: string): boolean {
   return endOrDate < asOf;
 }
 
+function buildRecordedEventsList(ctx: Ctx): { title: string; date: string; detail: string; office: string }[] {
+  const { s, cat } = ctx;
+  const out: { title: string; date: string; detail: string; office: string }[] = [];
+  if (s.directFiling.on && isDate(s.directFiling.value)) {
+    out.push({ office: "USER", title: "Direct Filing Date", date: s.directFiling.value, detail: "Plan filing date input" });
+  }
+  if (pctActive(s) && s.pctFiling.on && isDate(s.pctFiling.value)) {
+    out.push({ office: "PCT", title: "PCT International Filing Date", date: s.pctFiling.value, detail: "International filing date input" });
+  }
+  const pr = priorityDate(s);
+  if (pr && isDate(pr) && !(s.base === "direct" && s.syncPriority)) {
+    out.push({ office: "USER", title: "Earliest Priority Date", date: pr, detail: "Priority claim input" });
+  }
+  if (s.disclosure.on && isDate(s.disclosure.value) && s.disclosure.kind !== "planned") {
+    out.push({ office: "USER", title: "Public Disclosure", date: s.disclosure.value, detail: "Recorded disclosure date" });
+  }
+  for (const [office, d] of Object.entries(s.officeExamRequest ?? {})) {
+    if (isDate(d)) {
+      out.push({ office, title: `${office} Examination Requested`, date: d, detail: "Recorded actual examination request date" });
+    }
+  }
+  for (const [k, d] of Object.entries(s.eventDates ?? {})) {
+    if (isDate(d)) {
+      const label = shortEventLabel(k, cat.eventTypes ?? []);
+      const office = k.split(".")[0]?.toUpperCase() || "EVENT";
+      out.push({ office, title: label, date: d, detail: "Logged prosecution event" });
+    }
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.office.localeCompare(b.office)));
+}
+
+function renderWorkflowSectionsHeader(ctx: Ctx, items: Item[]): string {
+  const recorded = buildRecordedEventsList(ctx);
+  const wi = ctx.whatIf;
+  const wiChanges = wi?.diff?.deadlineChanges ?? [];
+  const hasWhatIf = Boolean(wi && (wi.session.isWhatIfActive || Object.keys(wi.markerDrafts).length > 0));
+  const simItems = items.filter((i) => describeDeadlineRowMeta(i, ctx).kind === "simulation");
+  const recordedBlock = `<section class="pf-panel pf-dl-section pf-dl-section-recorded" data-testid="recorded-events-section">
+    <div class="pf-row pf-between pf-wrap"><span class="pf-strong pf-small">Recorded Events &amp; Inputs (${recorded.length})</span><span class="pf-pill grace-broad">History &amp; Recorded</span></div>
+    ${recorded.length
+      ? `<ul class="pf-small pf-dl-recorded-list">${recorded.map((r) => `<li><strong>${esc(prettyDate(r.date))}</strong> · ${esc(officeText(r.office))} · ${escUi(r.title)} <span class="pf-muted">(${esc(r.detail)})</span></li>`).join("")}</ul>`
+      : `<p class="pf-muted pf-small">No recorded dates or prosecution events entered yet.</p>`}
+  </section>`;
+
+  const simBlock =
+    hasWhatIf || simItems.length > 0
+      ? `<section class="pf-callout warn pf-dl-section pf-dl-section-sim" data-testid="whatif-simulations-section">
+          <div class="pf-row pf-between pf-wrap">
+            <span class="pf-strong pf-small">What-If Simulations (${wiChanges.length || simItems.length})</span>
+            <span class="pf-row pf-wrap"><span class="pf-pill warn">Hypothetical / Preview</span>${hasWhatIf ? `<button type="button" class="pf-btn pf-btn-xs" data-act="whatif-revert">Revert</button><button type="button" class="pf-btn on pf-btn-xs" data-act="whatif-apply">Apply</button>` : ""}</span>
+          </div>
+          ${wiChanges.length
+            ? `<ul class="pf-small">${wiChanges.slice(0, 6).map((c) => `<li><strong>${esc(c.office)}</strong> ${escUi(c.title)}: ${c.baselineDate ? esc(prettyDate(c.baselineDate)) : "Unset"} &rarr; <strong>${c.candidateDate ? esc(prettyDate(c.candidateDate)) : "Unset"}</strong>${c.deltaDays !== undefined ? ` (${c.deltaDays > 0 ? `+${c.deltaDays}d` : `${c.deltaDays}d`})` : ""}</li>`).join("")}</ul>`
+            : `<p class="pf-small pf-muted">${simItems.length} simulated or hypothetical item${simItems.length === 1 ? "" : "s"} active.</p>`}
+        </section>`
+      : "";
+
+  return `${recordedBlock}${simBlock}`;
+}
+
 function listView(ctx: Ctx, items: Item[]): string {
   const remedies = ctx.dl?.lifecycleAdvisories ?? [];
   const upcoming = items.filter((i) => !isPastItem(i, ctx.asOf));
   const past = items.filter((i) => isPastItem(i, ctx.asOf));
   const tableHead = `<div class="pf-tablewrap pf-deadlines-wrap"><table class="pf-table pf-deadlines-table"><thead><tr><th>Date</th><th>Office</th><th>Category</th><th>Milestone</th><th class="r">Fee / Action</th></tr></thead><tbody>`;
   const upcomingBlock = upcoming.length
-    ? `<div class="pf-strong pf-small">Upcoming Deadlines &amp; Dates (${upcoming.length})</div>${tableHead}${renderDeadlineTableRows(ctx, upcoming)}</tbody></table></div>`
+    ? `<section class="pf-dl-section pf-dl-section-projected" data-testid="projected-deadlines-section"><div class="pf-row pf-between pf-wrap"><span class="pf-strong pf-small">Upcoming Deadlines &amp; Dates (${upcoming.length})</span><span class="pf-pill">Projected Deadlines</span></div>${tableHead}${renderDeadlineTableRows(ctx, upcoming)}</tbody></table></div></section>`
     : `<p class="pf-muted pf-small">No upcoming deadlines match the current filters.</p>`;
   const pastBlock = past.length
     ? `<details class="pf-nested pf-panel" data-section="dlPast"${ctx.s.open.dlPast ? " open" : ""} data-testid="past-deadlines-section"><summary class="pf-strong pf-small">Past &amp; Historical Dates (${past.length})</summary>${tableHead}${renderDeadlineTableRows(ctx, past)}</tbody></table></div></details>`
     : "";
-  return `${renderNextDeadlineCard(ctx, items)}${upcomingBlock}${pastBlock}
+  return `${renderNextDeadlineCard(ctx, items)}${renderWorkflowSectionsHeader(ctx, items)}${upcomingBlock}${pastBlock}
   ${remedies.length ? `<details class="pf-nested"><summary>Practice-Manual Remedies &amp; Post-Grant Procedures (${remedies.length})</summary><ul class="pf-small">${remedies
     .map((r) => {
       const x = r as unknown as { office: string; title: string; summary: string; clarity: string; manualSource: string; sourceURL: string; citation: string };
@@ -488,9 +609,12 @@ function compactView(ctx: Ctx, items: Item[]): string {
       .map(
         ([y, group]) => `<section class="pf-panel"><div class="pf-strong">${esc(y)} (${group.length} item${group.length === 1 ? "" : "s"})</div>
         ${group
-          .map(
-            (i) => `<div class="pf-compact ${i.pastDue ? "past" : ""}"><div class="pf-compact-date"><div class="nowrap">${esc(prettyDate(i.date))}</div><div class="pf-muted pf-small">${esc(relativeLabel(i.date, ctx.asOf))}</div></div><span class="pf-strong">${esc(officeText(i.office))}</span>${categoryPill(i.category, i.color)}<span>${escUi(i.title)}${i.ambiguous ? ` <span title="Ambiguous or fact-dependent" aria-label="Ambiguous or fact-dependent">⚠</span>` : ""} ${renderNoteBadge(ctx.s.annotations, anchorForDeadlineItem(i), cleanUiText(`${officeText(i.office)} · ${i.title}`), "pf-note-badge-sm")}${i.office === "NOTE" ? ` <button type="button" class="pf-linkbtn" data-act="marker-edit" data-v="${esc(i.id)}">Edit</button> <button type="button" class="pf-linkbtn" data-act="marker-delete" data-v="${esc(i.id)}">Delete</button>` : ""}</span><span class="pf-small">${sourceLine(i)}</span><span class="r pf-fee">${feeHTML(i.fee)}</span></div>`
-          )
+          .map((i) => {
+            const meta = describeDeadlineRowMeta(i, ctx);
+            const kindCls =
+              meta.kind === "simulation" ? " warn" : meta.kind === "recorded" ? " grace-broad" : "";
+            return `<div class="pf-compact ${i.pastDue ? "past" : ""} pf-dl-row-${meta.kind}"><div class="pf-compact-date"><div class="nowrap">${esc(prettyDate(i.date))}</div><div class="pf-muted pf-small">${esc(relativeLabel(i.date, ctx.asOf))}</div></div><span class="pf-strong">${esc(officeText(i.office))}</span>${categoryPill(i.category, i.color)}<span>${escUi(i.title)} <span class="pf-pill${kindCls}">${esc(meta.kindLabel)}</span>${i.ambiguous ? ` <span title="Ambiguous or fact-dependent" aria-label="Ambiguous or fact-dependent">⚠</span>` : ""} ${renderNoteBadge(ctx.s.annotations, anchorForDeadlineItem(i), cleanUiText(`${officeText(i.office)} · ${i.title}`), "pf-note-badge-sm")}${i.office === "NOTE" ? ` <button type="button" class="pf-linkbtn" data-act="marker-edit" data-v="${esc(i.id)}">Edit</button> <button type="button" class="pf-linkbtn" data-act="marker-delete" data-v="${esc(i.id)}">Delete</button>` : ""}<div class="pf-muted pf-small">${esc(meta.driver)} &middot; ${escUi(meta.holiday)}</div></span><span class="pf-small">${sourceLine(i)}</span><span class="r pf-fee">${feeHTML(i.fee)}</span></div>`;
+          })
           .join("")}</section>`
       )
       .join("");
@@ -498,7 +622,7 @@ function compactView(ctx: Ctx, items: Item[]): string {
   const pastBlock = past.length
     ? `<details class="pf-nested pf-panel" data-section="dlPast"${ctx.s.open.dlPast ? " open" : ""}><summary class="pf-strong pf-small">Past &amp; Historical Dates (${past.length})</summary>${renderGroups(past)}</details>`
     : "";
-  return `${renderNextDeadlineCard(ctx, items)}${renderGroups(upcoming)}${pastBlock}`;
+  return `${renderNextDeadlineCard(ctx, items)}${renderWorkflowSectionsHeader(ctx, items)}<section class="pf-dl-section pf-dl-section-projected" data-testid="projected-deadlines-section"><div class="pf-row pf-between pf-wrap"><span class="pf-strong pf-small">Upcoming Deadlines (${upcoming.length})</span><span class="pf-pill">Projected Deadlines</span></div>${renderGroups(upcoming)}</section>${pastBlock}`;
 }
 
 function timelineView(ctx: Ctx, items: Item[]): string {
@@ -509,7 +633,8 @@ function timelineView(ctx: Ctx, items: Item[]): string {
 
 export function renderDeadlines(ctx: Ctx): string {
   const { dl, dlError, s } = ctx;
-  const head = `<div class="pf-row pf-between pf-wrap"><h2 class="pf-h2">Project Deadlines</h2>${renderNoteBadge(s.annotations, "general:plan", "General Plan")}</div>`;
+  const isDefaultAssumptions = !isMeaningfullyCustomized(s) && !s.open.activeExample;
+  const head = `<div class="pf-row pf-between pf-wrap"><span class="pf-row pf-wrap"><h2 id="pf-results-heading" class="pf-h2" tabindex="-1">Project Deadlines</h2>${isDefaultAssumptions ? '<span class="pf-pill warn" data-testid="default-assumptions-pill">Default assumptions</span>' : ""}<button type="button" class="pf-linkbtn pf-back-to-settings" data-act="jump-settings" data-testid="back-to-settings-btn">Back to settings</button></span>${renderNoteBadge(s.annotations, "general:plan", "General Plan")}</div>`;
   const map = renderMapCard(ctx, "timeline");
   if (!activeOffices(s).length) return head + map + `<p class="pf-empty">Select at least one active jurisdiction in Plan Settings (or pick a starter scenario above).</p>`;
   if (dlError) return head + map + `<div class="pf-callout error" role="alert">${escUi(dlError)}</div>`;

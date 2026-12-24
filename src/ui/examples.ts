@@ -182,5 +182,7 @@ export function buildExampleState(id: string): State | null {
   reconcileEPStatesWithOffices(s);
   // Clear hydrated dateSpecs so state helpers rebuild them cleanly from the example's dates.
   delete s.dateSpecs;
+  const meta = EXAMPLE_PLANS.find((e) => e.id === id);
+  if (meta) s.title = meta.shortLabel;
   return s;
 }
