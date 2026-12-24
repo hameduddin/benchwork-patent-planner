@@ -1236,6 +1236,8 @@ html.pf-fullscreen #pf-app {
   font-size: 12px;
   color: var(--text);
 }
+#pf-restore-slot:empty { display: none; }
+#pf-restore-slot .pf-callout { margin-bottom: 8px; }
 
 /* Visible Starter Scenario Strip */
 .pf-scenario-strip {

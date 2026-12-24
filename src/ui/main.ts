@@ -553,17 +553,18 @@ async function lookUpFX(force = false): Promise<Set<string>> {
     await fxInflight;
     return succeeded;
   }
-  const target = s.target;
+  const initiatingPlanId = s.planId;
+  const initiatingTarget = s.target;
   ctx.fx.loading = true;
   render();
   let done!: () => void;
   fxInflight = new Promise<void>((r) => (done = r));
   try {
-    const res = await fetch(`/api/fx?to=${encodeURIComponent(s.target)}&from=${encodeURIComponent(missing.join(","))}`);
+    const res = await fetch(`/api/fx?to=${encodeURIComponent(initiatingTarget)}&from=${encodeURIComponent(missing.join(","))}`);
     if (res.status === 401) passExpired();
     if (!res.ok) throw new Error(`exchange-rate service returned ${res.status}`);
     const body = (await res.json()) as { rates: Record<string, FXRate>; errors: Record<string, string> };
-    if (ctx.s.target !== target) throw new StaleFX();
+    if (ctx.s.target !== initiatingTarget || ctx.s.planId !== initiatingPlanId) throw new StaleFX();
     for (const [base, r] of Object.entries(body.rates ?? {})) {
       ctx.fx.fetched[base] = r;
       delete ctx.fx.errors[base];
@@ -577,7 +578,9 @@ async function lookUpFX(force = false): Promise<Set<string>> {
       }
     }
   } catch (e) {
-    if (!(e instanceof StaleFX) && ctx.s.target === target) for (const c of missing) ctx.fx.errors[c] = e instanceof Error ? e.message : String(e);
+    if (!(e instanceof StaleFX) && ctx.s.target === initiatingTarget && ctx.s.planId === initiatingPlanId) {
+      for (const c of missing) ctx.fx.errors[c] = e instanceof Error ? e.message : String(e);
+    }
   } finally {
     ctx.fx.loading = false;
     fxInflight = undefined;
@@ -944,65 +947,6 @@ function render(opts: { skipSave?: boolean } = {}) {
   sidebarEl.innerHTML = renderSidebar(ctx);
   sidebarEl.scrollTop = sideScroll;
   const globalBanners: string[] = [];
-  if (ctx.storageConflict) {
-    globalBanners.push(
-      `<div class="pf-callout warn pf-row pf-between pf-wrap" role="alert" data-testid="storage-conflict-banner">
-        <span><strong>Updated in another tab:</strong> Another browser tab changed your saved plan. Auto-save is paused to prevent overwriting.</span>
-        <span class="pf-row pf-wrap">
-          <button type="button" class="pf-btn on" data-act="storage-load-latest">Load latest from other tab</button>
-          <button type="button" class="pf-btn" data-act="storage-keep-local">Keep this tab’s version</button>
-        </span>
-      </div>`,
-    );
-  }
-  if (ctx.storageRecoveryRaw) {
-    globalBanners.push(
-      `<div class="pf-callout warn pf-row pf-between pf-wrap" role="alert" data-testid="storage-recovery-banner">
-        <span><strong>Recovered from unreadable saved data:</strong> Your previous browser data could not be parsed, so it was backed up safely instead of being deleted.</span>
-        <span class="pf-row pf-wrap">
-          <button type="button" class="pf-btn on" data-act="storage-download-backup">Download Corrupt Backup (.json)</button>
-          <button type="button" class="pf-btn" data-act="storage-dismiss-recovery">Dismiss</button>
-        </span>
-      </div>`,
-    );
-  }
-  if (ctx.saveError) {
-    globalBanners.push(
-      `<div class="pf-callout error pf-row pf-between pf-wrap" role="alert" data-testid="storage-save-error-banner">
-        <span><strong>Changes could not be saved in this browser:</strong> ${esc(ctx.saveError)}. Save a backup (.ptplan.json) so you do not lose your work.</span>
-        <button type="button" class="pf-btn" data-act="reset-backup">Save plan backup</button>
-      </div>`,
-    );
-  }
-  if (ctx.dataLoadWarnings?.length) {
-    globalBanners.push(
-      `<div class="pf-callout warn pf-small" role="status">Some optional office data files failed to load (${esc(ctx.dataLoadWarnings.join(", "))}); all other offices remain available.</div>`,
-    );
-  }
-  if (ctx.sessionExpired && !document.getElementById("pf-session-expired")) {
-    globalBanners.push(
-      `<div class="pf-callout warn pf-row pf-between pf-wrap" role="alert" data-testid="session-expired-banner">
-        <span><strong>Access session expired:</strong> Live exchange-rate lookups are paused. Your inputs stay saved in this browser. Reload to confirm access.</span>
-        <button type="button" class="pf-btn on" data-act="session-reload">Reload now</button>
-      </div>`,
-    );
-  }
-  if (ctx.storageSanitizedNotice) {
-    globalBanners.push(
-      `<div class="pf-callout info pf-row pf-between pf-wrap" role="status" data-testid="storage-sanitized-banner">
-        <span>${esc(ctx.storageSanitizedNotice)}</span>
-        <button type="button" class="pf-btn" data-act="storage-dismiss-sanitized">Dismiss</button>
-      </div>`,
-    );
-  }
-  if (ctx.shareError) {
-    globalBanners.push(
-      `<div class="pf-callout error pf-row pf-between pf-wrap" role="alert" data-testid="share-error-banner">
-        <span><strong>Shared plan link could not be loaded:</strong> ${esc(ctx.shareError)}</span>
-        <button type="button" class="pf-btn" data-act="dismiss-share-error">Dismiss</button>
-      </div>`,
-    );
-  }
   const hasLegacyIncompleteScenarios =
     (s.savedComparisons ?? []).some((b) => b.isLegacyIncomplete) &&
     Boolean(s.open.compare || s.open.feeLens === "compare");
@@ -1275,7 +1219,71 @@ function syncChromeAndSlots() {
   }
 
   if (restoreSlotEl) {
+    if (!restoreSlotEl.hasAttribute("aria-live")) restoreSlotEl.setAttribute("aria-live", "polite");
     const blocks: string[] = [];
+    if (ctx.storageConflict) {
+      blocks.push(
+        `<div class="pf-callout warn pf-row pf-between pf-wrap" role="alert" data-testid="storage-conflict-banner">
+          <span><strong>Auto-save is paused:</strong> Another browser tab changed your saved plan. Choose how to resolve before saving.</span>
+          <span class="pf-row pf-wrap">
+            <button type="button" class="pf-btn on" data-act="storage-load-latest">Keep other tab's version</button>
+            <button type="button" class="pf-btn" data-act="storage-keep-local">Overwrite with my copy</button>
+            <button type="button" class="pf-btn" data-act="reset-backup">Save full backup</button>
+          </span>
+        </div>`,
+      );
+    }
+    if (ctx.storageRecoveryRaw) {
+      blocks.push(
+        `<div class="pf-callout warn pf-row pf-between pf-wrap" role="alert" data-testid="storage-recovery-banner">
+          <span><strong>Recovered from unreadable saved data:</strong> Your previous browser data could not be parsed, so it was backed up safely instead of being deleted.</span>
+          <span class="pf-row pf-wrap">
+            <button type="button" class="pf-btn on" data-act="storage-download-backup">Download Corrupt Backup (.json)</button>
+            <button type="button" class="pf-btn" data-act="storage-dismiss-recovery">Dismiss</button>
+          </span>
+        </div>`,
+      );
+    }
+    if (ctx.saveError) {
+      blocks.push(
+        `<div class="pf-callout error pf-row pf-between pf-wrap" role="alert" data-testid="storage-save-error-banner">
+          <span><strong>Changes could not be saved in this browser:</strong> ${esc(ctx.saveError)}. Save a backup (.ptplan.json) so you do not lose your work.</span>
+          <span class="pf-row pf-wrap">
+            <button type="button" class="pf-btn on" data-act="reset-backup">Save full backup</button>
+            <button type="button" class="pf-btn" data-act="storage-retry-save">Retry</button>
+          </span>
+        </div>`,
+      );
+    }
+    if (ctx.shareError) {
+      blocks.push(
+        `<div class="pf-callout error pf-row pf-between pf-wrap" role="alert" data-testid="share-error-banner">
+          <span><strong>Shared plan link could not be loaded:</strong> ${esc(ctx.shareError)}</span>
+          <button type="button" class="pf-btn" data-act="dismiss-share-error">Dismiss</button>
+        </div>`,
+      );
+    }
+    if (ctx.sessionExpired && !document.getElementById("pf-session-expired")) {
+      blocks.push(
+        `<div class="pf-callout warn pf-row pf-between pf-wrap" role="alert" data-testid="session-expired-banner">
+          <span><strong>Access session expired:</strong> Live exchange-rate lookups are paused. Your inputs stay saved in this browser. Reload to confirm access.</span>
+          <button type="button" class="pf-btn on" data-act="session-reload">Reload now</button>
+        </div>`,
+      );
+    }
+    if (ctx.storageSanitizedNotice) {
+      blocks.push(
+        `<div class="pf-callout info pf-row pf-between pf-wrap" role="status" data-testid="storage-sanitized-banner">
+          <span>${esc(ctx.storageSanitizedNotice)}</span>
+          <button type="button" class="pf-btn" data-act="storage-dismiss-sanitized">Dismiss</button>
+        </div>`,
+      );
+    }
+    if (ctx.dataLoadWarnings?.length) {
+      blocks.push(
+        `<div class="pf-callout warn pf-small" role="status">Some optional office data files failed to load (${esc(ctx.dataLoadWarnings.join(", "))}); all other offices remain available.</div>`,
+      );
+    }
     if (previousPlanRecovery && !ctx.resetSafeguardOpen) {
       blocks.push(`<div class="pf-restore-banner pf-previous-plan-banner" role="status" data-testid="previous-plan-banner">
         <span class="pf-row pf-wrap"><span class="pf-restore-dot" aria-hidden="true"></span><span><strong>Previous plan saved</strong> (${esc(previousPlanRecovery.summary)}).</span></span>
@@ -3443,18 +3451,25 @@ function act(el: HTMLElement, ev: Event) {
         s.target = input.value;
       });
     case "fx-lookup": {
-      // Keep typed rates intact until each live rate actually succeeds (H6).
-      const prevManualKeys = Object.keys(s.manualRates);
-      const targetAtStart = s.target;
+      // Keep typed rates intact until each live rate actually succeeds AND was not edited mid-request (H6, UX-06).
+      const initiatingPlanId = s.planId;
+      const initiatingTarget = s.target;
+      const preRequestManualRates = { ...s.manualRates };
+      const prevManualKeys = Object.keys(preRequestManualRates);
       ctx.fx.errors = {};
       ctx.fx.updated = undefined;
       return void (async () => {
         if (fxInflight) await fxInflight; // let an automatic lookup finish, then fetch again
         return await lookUpFX(true);
       })().then((succeeded) => {
-        if (ctx.s.target !== targetAtStart) return;
+        if (ctx.s.target !== initiatingTarget || ctx.s.planId !== initiatingPlanId) return;
         let replaced = 0;
+        let keptModified = 0;
         for (const c of prevManualKeys) {
+          if (ctx.s.manualRates[c] !== preRequestManualRates[c]) {
+            if (ctx.s.manualRates[c] !== undefined) keptModified++;
+            continue;
+          }
           if (succeeded.has(c) && ctx.fx.fetched[c] && ctx.fx.fetched[c].quote === ctx.s.target) {
             delete ctx.s.manualRates[c];
             replaced++;
@@ -3467,7 +3482,7 @@ function act(el: HTMLElement, ev: Event) {
         ctx.fx.updated =
           failed && !got
             ? `Lookup failed at ${time}${keptTyped ? `; your ${keptTyped} typed rate${keptTyped === 1 ? "" : "s"} ${keptTyped === 1 ? "was" : "were"} kept` : ""}.`
-            : `Live rates updated at ${time}${replaced ? `; ${replaced} typed rate${replaced === 1 ? "" : "s"} replaced` : ""}${keptTyped && failed ? `; ${keptTyped} typed rate${keptTyped === 1 ? "" : "s"} kept` : ""}${failed ? `; ${failed} not found` : ""}.`;
+            : `Live rates updated at ${time}${replaced ? `; ${replaced} typed rate${replaced === 1 ? "" : "s"} replaced` : ""}${keptModified ? `; ${keptModified} edited rate${keptModified === 1 ? "" : "s"} kept` : ""}${keptTyped && failed ? `; ${keptTyped} typed rate${keptTyped === 1 ? "" : "s"} kept` : ""}${failed ? `; ${failed} not found` : ""}.`;
         recompute();
       });
     }
@@ -3519,6 +3534,13 @@ function act(el: HTMLElement, ev: Event) {
       lastSavedStateJSON = undefined;
       persistState(ctx.s);
       render();
+      return;
+    }
+    case "storage-retry-save": {
+      if (persistState(ctx.s)) {
+        showToast("Saved plan to browser storage.", false);
+      }
+      render({ skipSave: true });
       return;
     }
     case "storage-dismiss-sanitized": {
